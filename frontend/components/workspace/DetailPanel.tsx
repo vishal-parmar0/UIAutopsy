@@ -14,7 +14,7 @@ import {
   IconRefresh,
   IconSpark,
 } from "@/components/Icons";
-import { buildFixPrompt } from "@/lib/ReportExport";
+import { buildFixPrompt, formatHumanDiff, splitHumanReason } from "@/lib/ReportExport";
 import type { Audit, AuthCredentials, Control, FixResponse, Plan, Result, Step } from "@/lib/types";
 import { StatusPill, type CardStatus } from "./ControlCardNode";
 import styles from "./workspace.module.css";
@@ -498,20 +498,46 @@ export function DetailPanel({
 
             <div className={styles.detailSection}>
               <div className={styles.detailLabel}>Verdict</div>
-              {result ? (
-                <div className={styles.verdictCard}>
-                  <div className={styles.verdictCardTop}>
-                    <StatusPill status={status} />
-                    <span className={styles.microTag}>
-                      {result.decided_by === "code" ? "Decided by Code" : "AI judgement"}
-                    </span>
-                    <span className={styles.mutedSmall}>
-                      {result.tries} {result.tries === 1 ? "try" : "tries"}
-                    </span>
+              {result ? (() => {
+                const { headline, note } = splitHumanReason(
+                  result.reason,
+                  result.status,
+                  Boolean(result.diffs?.length)
+                );
+                const highlights = (result.diffs || []).slice(0, 4).map(formatHumanDiff).filter(Boolean);
+                return (
+                  <div className={styles.verdictCard}>
+                    <div className={styles.verdictCardTop}>
+                      <StatusPill status={status} />
+                      <span className={styles.microTag}>
+                        {result.decided_by === "code" ? "Decided by Code" : "AI judgement"}
+                      </span>
+                      <span className={styles.mutedSmall}>
+                        {result.tries} {result.tries === 1 ? "try" : "tries"}
+                      </span>
+                    </div>
+                    <p className={styles.detailText}>{headline}</p>
+                    {highlights.length > 0 && (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                        <span className={styles.detailLabel} style={{ fontSize: 10 }}>
+                          What changed
+                        </span>
+                        <ul className={styles.stepList} style={{ margin: 0 }}>
+                          {highlights.map((item, i) => (
+                            <li key={i}>{item}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {note && (
+                      <div className={styles.detailNotice} style={{ marginTop: 4 }}>
+                        <IconInfo size={14} />
+                        <span>{note}</span>
+                      </div>
+                    )}
                   </div>
-                  <p className={styles.detailText}>{result.reason}</p>
-                </div>
-              ) : (
+                );
+              })() : (
                 <p className={styles.detailText}>
                   {status === "skipped"
                     ? "Unticked — this control will be skipped unless you re-tick it before auditing."
@@ -685,21 +711,36 @@ export function DetailPanel({
                 <div className={styles.detailLabel}>
                   Target: {targetLabel}
                 </div>
-                {mode === "control" && result ? (
-                  <p className={styles.detailText}>
-                    {isUnclear ? (
-                      <>
-                        <strong>Real control clicked ({result.tries} {result.tries === 1 ? "try" : "tries"}):</strong>{" "}
-                        {result.reason}
-                      </>
-                    ) : (
-                      <>
-                        <strong>{result.status.toUpperCase()} ({result.decided_by === "ai" ? "Gemma 4 AI" : "Code check"}):</strong>{" "}
-                        {result.reason}
-                      </>
-                    )}
-                  </p>
-                ) : mode === "control" ? (
+                {mode === "control" && result ? (() => {
+                  const { headline, note } = splitHumanReason(
+                    result.reason,
+                    result.status,
+                    Boolean(result.diffs?.length)
+                  );
+                  const highlights = (result.diffs || []).slice(0, 4).map(formatHumanDiff).filter(Boolean);
+                  return (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                      <p className={styles.detailText}>
+                        <strong>
+                          {isUnclear
+                            ? `Real control clicked (${result.tries} ${result.tries === 1 ? "try" : "tries"}):`
+                            : `${result.status.toUpperCase()} (${result.decided_by === "ai" ? "Gemma 4 AI" : "Code check"}):`}
+                        </strong>{" "}
+                        {headline}
+                      </p>
+                      {highlights.length > 0 && (
+                        <ul className={styles.stepList} style={{ margin: 0 }}>
+                          {highlights.map((item, i) => (
+                            <li key={i}>{item}</li>
+                          ))}
+                        </ul>
+                      )}
+                      {note && (
+                        <span className={styles.mutedSmall}>{note}</span>
+                      )}
+                    </div>
+                  );
+                })() : mode === "control" ? (
                   <p className={styles.detailText}>
                     This control has not been tested in an audit run yet. Run the audit first to capture real after-click behaviour.
                   </p>

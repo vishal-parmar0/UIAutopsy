@@ -9,28 +9,161 @@ function escapeHtml(value: string): string {
     .replaceAll("'", "&#39;");
 }
 
+function uniqueExamples(rawList: string, limit = 3): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of rawList.split(";")) {
+    const cleaned = part.trim().replace(/^['"]|['"]$/g, "").trim();
+    if (!cleaned || seen.has(cleaned.toLowerCase())) continue;
+    seen.add(cleaned.toLowerCase());
+    out.push(cleaned);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+export function formatHumanDiff(raw: string): string {
+  const text = (raw || "").trim();
+  if (!text) return "";
+
+  const urlMatch = text.match(/^URL changed from '([^']+)' to '([^']+)'$/i);
+  if (urlMatch) {
+    return `URL changed from ${urlMatch[1]} to ${urlMatch[2]}`;
+  }
+
+  const titleMatch = text.match(/^Page title changed from '([^']*)' to '([^']*)'$/i);
+  if (titleMatch) {
+    return `Page title changed from "${titleMatch[1]}" to "${titleMatch[2]}"`;
+  }
+
+  const removedMatch = text.match(/^Text removed \((\d+) line\(s\)\):\s*(.*)$/i);
+  if (removedMatch) {
+    const examples = uniqueExamples(removedMatch[2]);
+    return examples.length > 0
+      ? `Previous view replaced (${removedMatch[1]} lines removed, e.g. ${examples.join(", ")})`
+      : `Previous view replaced (${removedMatch[1]} lines removed)`;
+  }
+
+  const addedMatch = text.match(/^Text added \((\d+) line\(s\)\):\s*(.*)$/i);
+  if (addedMatch) {
+    const examples = uniqueExamples(addedMatch[2]);
+    return examples.length > 0
+      ? `New content shown (${addedMatch[1]} lines added, e.g. ${examples.join(", ")})`
+      : `New content shown (${addedMatch[1]} lines added)`;
+  }
+
+  const stateMatch = text.match(/^Control state '([^']+)' changed from '([^']+)' to '([^']+)'$/i);
+  if (stateMatch) {
+    const [, name, before, after] = stateMatch;
+    if (before === "pressed=false" && after === "pressed=true") {
+      return `"${name}" toggled to active (pressed)`;
+    }
+    if (before === "pressed=true" && after === "pressed=false") {
+      return `"${name}" toggled to inactive (unpressed)`;
+    }
+    return `"${name}" state changed (${before} → ${after})`;
+  }
+
+  const formMatch = text.match(/^Form value '([^']+)' changed from '([^']*)' to '([^']*)'$/i);
+  if (formMatch) {
+    const [, field, before, after] = formMatch;
+    if (!after) return `Input ${field} cleared (was "${before}")`;
+    if (!before) return `Input ${field} set to "${after}"`;
+    return `Input ${field} changed from "${before}" to "${after}"`;
+  }
+
+  return text;
+}
+
+export function splitHumanReason(
+  rawReason: string,
+  status?: Audit["results"][number]["status"],
+  hasDiffs?: boolean
+): { headline: string; note: string | null } {
+  const cleaned = (rawReason || "").trim();
+  const noteIdx = cleaned.indexOf("Note:");
+  let main = cleaned;
+  let note: string | null = null;
+
+  if (noteIdx >= 0) {
+    main = cleaned.slice(0, noteIdx).trim().replace(/\.$/, "");
+    note = cleaned
+      .slice(noteIdx + 5)
+      .trim()
+      .replace(/\s*Your expectation was not rejected;\s*try\b/i, " Try")
+      .replace(/\s*Your expectation was not rejected;\s*/i, " ");
+  } else {
+    const parensMatch = cleaned.match(/^(.*?)\(([^()]*Gemma 4[^()]*)\)\.\s*(.*)$/i);
+    if (parensMatch) {
+      main = parensMatch[1].trim();
+      note = `${parensMatch[2].trim()}. ${parensMatch[3].trim()}`.trim();
+    }
+  }
+
+  // Replace raw/truncated diff dumps inside the headline with a clear sentence.
+  if (
+    /^Page changed\s*[—-]\s*Observed change\s*\(/i.test(main) ||
+    /^The page visibly updated after clicking\s*\(/i.test(main)
+  ) {
+    main =
+      status === "unclear"
+        ? "This control responded when clicked and changed the page, so its new behaviour needs a quick human or AI review."
+        : "This control responded when clicked and visibly updated the page.";
+  } else if (status === "unclear" && !main && hasDiffs) {
+    main = "This control responded when clicked and changed the page, but the verdict could not be finalized automatically.";
+  }
+
+  return { headline: main, note };
+}
+
 function formatControlPromptBlock(audit: Audit, r: Audit["results"][number], prefix: string): string[] {
   const ctrl = audit.controls.find((c) => c.id === r.control_id);
   const name = r.control_name || ctrl?.name || "Unnamed";
   const role = r.control_role || ctrl?.role || "control";
-  const locator = ctrl?.locator ? ` [locator: ${ctrl.locator}]` : "";
-  const decided = r.decided_by === "code" ? "Code check" : "AI judgement (Gemma 4)";
+  const decided = r.decided_by === "code" ? "Code check" : "Gemma 4 AI judgement";
   const triesLabel = `${r.tries} ${r.tries === 1 ? "try" : "tries"}`;
+  const { headline, note } = splitHumanReason(r.reason, r.status, Boolean(r.diffs?.length));
+
+  const statusText =
+    r.status === "unclear"
+      ? "Unclear (needs review)"
+      : r.status === "broken"
+      ? "Broken"
+      : r.status === "works"
+      ? "Works"
+      : "Not found";
+
   const lines: string[] = [
-    `${prefix}Control #${r.control_id} (${role}: "${name}")${locator} — ${r.status.toUpperCase()}`,
-    `   - Verified real & clicked: Yes (${triesLabel}, evaluated by ${decided})`,
-    `   - Expected behaviour: ${r.expected_change || "Produce visible matching behaviour"}`,
-    `   - Observed after-click behaviour: ${r.reason}`,
+    `${prefix}Control: #${r.control_id} "${name}" (${role})`,
+    `Status: ${statusText} — Real control clicked (${triesLabel}, ${decided})`,
+    `Expected: ${r.expected_change || "Produce a visible change matching its label."}`,
+    `Summary: ${headline}`,
   ];
-  if (r.actions_log && r.actions_log.length > 0) {
-    lines.push(`   - Actions executed: ${r.actions_log.slice(0, 6).join(" -> ")}`);
-  }
+
   if (r.diffs && r.diffs.length > 0) {
-    lines.push(`   - Measured DOM/state changes: ${r.diffs.slice(0, 6).join(" | ")}`);
+    lines.push("What changed after clicking:");
+    r.diffs.slice(0, 6).forEach((d) => {
+      lines.push(`  • ${formatHumanDiff(d)}`);
+    });
+  } else {
+    lines.push("What changed after clicking: No observable DOM, URL, or state change.");
   }
+
   if (r.errors && r.errors.length > 0) {
-    lines.push(`   - Console/page errors: ${r.errors.slice(0, 4).join(" | ")}`);
+    lines.push("Errors recorded:");
+    r.errors.slice(0, 4).forEach((err) => {
+      lines.push(`  • ${err}`);
+    });
   }
+
+  if (note) {
+    lines.push(`AI status note: ${note}`);
+  }
+
+  if (ctrl?.locator) {
+    lines.push(`Element selector: ${ctrl.locator}`);
+  }
+
   return lines;
 }
 
@@ -40,26 +173,28 @@ export function buildFixPrompt(audit: Audit, singleControlId?: number): string {
     const ctrl = audit.controls.find((c) => c.id === singleControlId);
     if (!match) {
       return [
-        `Review control #${singleControlId} ("${ctrl?.name || "Unnamed"}"${ctrl?.locator ? `, locator: ${ctrl.locator}` : ""}) on ${audit.url}.`,
-        "This control has not been executed in the current audit run yet. Run the audit first to capture before/after behaviour.",
+        `Control: #${singleControlId} "${ctrl?.name || "Unnamed"}" (${ctrl?.role || "control"})`,
+        `Page: ${audit.url}`,
+        "",
+        "This control has not been tested in the current audit run yet. Run Start audit first to capture its real after-click behaviour.",
       ].join("\n");
     }
 
-    const intro =
+    const title =
       match.status === "unclear"
-        ? `Review the UNCLEAR control #${match.control_id} ("${match.control_name || ctrl?.name || "Unnamed"}") found by UIAutopsy on ${audit.url}:`
+        ? `Review requested for "${match.control_name || ctrl?.name || "control"}" on ${audit.url}`
         : match.status === "broken"
-        ? `Fix the BROKEN control #${match.control_id} ("${match.control_name || ctrl?.name || "Unnamed"}") found by UIAutopsy on ${audit.url}:`
-        : `Verify the behaviour of control #${match.control_id} ("${match.control_name || ctrl?.name || "Unnamed"}") found by UIAutopsy on ${audit.url}:`;
+        ? `Fix requested for "${match.control_name || ctrl?.name || "control"}" on ${audit.url}`
+        : `Verify "${match.control_name || ctrl?.name || "control"}" on ${audit.url}`;
 
-    const action =
+    const task =
       match.status === "unclear"
-        ? "This is a real visible control and UIAutopsy clicked/interacted with it, but its after-click behaviour needs review. Please inspect the handler and confirm whether the observed outcome matches the intended UX (or fix any missing/ambiguous feedback), then tell me how to re-test."
+        ? "Task: Inspect this control's click handler and confirm whether the changes above match the intended UX. If anything is missing, confusing, or broken, fix it and share how to re-test."
         : match.status === "broken"
-        ? "Please fix this specific control without changing unrelated visual design, then tell me how to re-test."
-        : "This control showed an observable response. Double-check edge cases (accessibility, error states, and repeat clicks) and confirm nothing regressed.";
+        ? "Task: Fix this control without changing unrelated visual design, then share how to re-test."
+        : "Task: Double-check edge cases (accessibility, error states, repeat clicks) and confirm nothing regressed.";
 
-    return [intro, "", ...formatControlPromptBlock(audit, match, ""), "", action].join("\n");
+    return [title, "", ...formatControlPromptBlock(audit, match, ""), "", task].join("\n");
   }
 
   const targetBroken = audit.results.filter((r) => r.status === "broken");
@@ -67,7 +202,7 @@ export function buildFixPrompt(audit: Audit, singleControlId?: number): string {
   const missing = audit.missing || [];
 
   const lines: string[] = [
-    `Review and fix UI controls found by UIAutopsy on ${audit.url}:`,
+    `UIAutopsy Audit Review — ${audit.url}`,
     `Summary: ${audit.totals.works} of ${audit.totals.tested} tested controls passed (${audit.totals.broken} broken, ${audit.totals.unclear} unclear, ${audit.totals.skipped} skipped).`,
     "",
   ];
@@ -78,28 +213,29 @@ export function buildFixPrompt(audit: Audit, singleControlId?: number): string {
   }
 
   if (targetBroken.length > 0) {
-    lines.push("Broken controls:");
+    lines.push("BROKEN CONTROLS");
+    lines.push("---------------");
     targetBroken.forEach((r, idx) => {
-      lines.push(...formatControlPromptBlock(audit, r, `${idx + 1}. `));
+      lines.push(...formatControlPromptBlock(audit, r, `${idx + 1}. `), "");
     });
-    lines.push("");
   }
 
   if (targetUnclear.length > 0) {
-    lines.push("Unclear controls (real controls clicked — review observed after-behaviour):");
+    lines.push("UNCLEAR CONTROLS (real controls clicked — review after-behaviour)");
+    lines.push("----------------------------------------------------------------");
     targetUnclear.forEach((r, idx) => {
-      lines.push(...formatControlPromptBlock(audit, r, `${idx + 1}. `));
+      lines.push(...formatControlPromptBlock(audit, r, `${idx + 1}. `), "");
     });
-    lines.push("");
   }
 
   if (missing.length > 0) {
-    lines.push("Controls visible in the design but missing from the page:");
-    missing.forEach((m) => lines.push(`- ${m}`));
+    lines.push("MISSING FROM LIVE PAGE");
+    lines.push("----------------------");
+    missing.forEach((m) => lines.push(`  • ${m}`));
     lines.push("");
   }
 
-  lines.push("Please address each listed control distinctly without changing the visual design, then tell me how to re-test.");
+  lines.push("Task: Address each listed control individually without changing unrelated visual design, then share how to re-test.");
   return lines.join("\n");
 }
 

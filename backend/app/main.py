@@ -462,7 +462,7 @@ async def _evaluate_single_control(
         res = build_code_unclear_result(
             ctrl,
             plan,
-            f"Page changed — {code_reason}. Note: {detail} Your expectation was not rejected; try Re-audit once Gemma 4 recovers.",
+            f"The control responded and changed the page, but Gemma 4 could not complete its review ({detail}). Try Re-audit once Gemma 4 recovers.",
             tries=1,
         )
         res.before_image = b_img

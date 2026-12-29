@@ -267,4 +267,10 @@ def evaluate_code_evidence_match(
     if _ADD_INTENT.search(combined_intent) and text_added:
         return "works", f"Code evidence match (Gemma 4 overloaded): {text_added[0][:160]}"
 
-    return None, f"Observed change ({'; '.join(d[:90] for d in diffs[:2])})"
+    clean_diffs = []
+    for d in diffs[:2]:
+        compact = " ".join(str(d).split())
+        if len(compact) > 160:
+            compact = compact[:159].rstrip(" ,;:'\"") + "…"
+        clean_diffs.append(compact)
+    return None, f"The page visibly updated after clicking ({'; '.join(clean_diffs)})."
