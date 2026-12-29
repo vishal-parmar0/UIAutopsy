@@ -1,0 +1,497 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TaskBoard</title>
+    <style>
+      :root {
+        --bg: #f4f0e6;
+        --surface: #fffdf7;
+        --surface-muted: #ede7d9;
+        --text: #141412;
+        --muted: #57534a;
+        --border: #141412;
+        --accent: #e9b63b;
+        --cyan: #7cb5c8;
+        --danger: #d45d47;
+        --shadow: #141412;
+      }
+
+      :root[data-theme="dark"] {
+        --bg: #181818;
+        --surface: #222222;
+        --surface-muted: #2e2e2e;
+        --text: #f5f2eb;
+        --muted: #b5b2aa;
+        --border: #52524b;
+        --shadow: #090909;
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        min-height: 100vh;
+        background: var(--bg);
+        color: var(--text);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 14px;
+        line-height: 1.5;
+        padding: 28px 16px 48px;
+      }
+
+      .app {
+        max-width: 780px;
+        margin: 0 auto;
+        display: grid;
+        gap: 18px;
+      }
+
+      .topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        background: var(--surface);
+        border: 2px solid var(--border);
+        box-shadow: 5px 5px 0 var(--shadow);
+        padding: 14px 18px;
+      }
+
+      .brand h1 {
+        font-size: 22px;
+        letter-spacing: -0.02em;
+      }
+
+      .brand p {
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .top-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .panel {
+        background: var(--surface);
+        border: 2px solid var(--border);
+        box-shadow: 5px 5px 0 var(--shadow);
+        padding: 18px;
+        display: grid;
+        gap: 14px;
+      }
+
+      button {
+        font: inherit;
+        font-weight: 700;
+        font-size: 12px;
+        color: #141412;
+        background: var(--surface-muted);
+        border: 2px solid var(--border);
+        box-shadow: 3px 3px 0 var(--shadow);
+        padding: 8px 12px;
+        cursor: pointer;
+      }
+
+      :root[data-theme="dark"] button {
+        color: var(--text);
+      }
+
+      :root[data-theme="dark"] button.primary,
+      :root[data-theme="dark"] button.danger {
+        color: #141412;
+      }
+
+      button:active {
+        transform: translate(2px, 2px);
+        box-shadow: 1px 1px 0 var(--shadow);
+      }
+
+      button.primary {
+        background: var(--accent);
+      }
+
+      button.danger {
+        background: var(--danger);
+      }
+
+      button.small {
+        padding: 5px 9px;
+        font-size: 11px;
+        box-shadow: 2px 2px 0 var(--shadow);
+      }
+
+      input[type="text"],
+      input[type="search"] {
+        font: inherit;
+        font-size: 13px;
+        color: var(--text);
+        background: var(--bg);
+        border: 2px solid var(--border);
+        padding: 8px 10px;
+        flex: 1;
+        min-width: 160px;
+      }
+
+      .row {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+
+      .stats {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        font-size: 12px;
+        color: var(--muted);
+        border-top: 1px solid var(--border);
+        padding-top: 12px;
+      }
+
+      .status-note {
+        font-size: 12px;
+        color: var(--muted);
+        min-height: 18px;
+      }
+
+      .task-list {
+        list-style: none;
+        display: grid;
+        gap: 10px;
+      }
+
+      .task-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        background: var(--surface-muted);
+        border: 2px solid var(--border);
+        padding: 10px 12px;
+      }
+
+      .task-label {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex: 1;
+        cursor: pointer;
+      }
+
+      .task-label input[type="checkbox"] {
+        width: 16px;
+        height: 16px;
+        accent-color: #141412;
+        cursor: pointer;
+      }
+
+      .task-title.done {
+        text-decoration: line-through;
+        color: var(--muted);
+      }
+
+      .tag {
+        font-size: 10px;
+        font-weight: 700;
+        text-transform: uppercase;
+        border: 1px solid var(--border);
+        background: var(--cyan);
+        color: #141412;
+        padding: 2px 6px;
+      }
+
+      .empty {
+        text-align: center;
+        color: var(--muted);
+        border: 2px dashed var(--border);
+        padding: 20px;
+      }
+
+      .modal-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(16, 16, 16, 0.72);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        z-index: 20;
+      }
+
+      .modal-backdrop[data-open="true"] {
+        display: flex;
+      }
+
+      .modal {
+        max-width: 440px;
+        width: 100%;
+        background: var(--surface);
+        color: var(--text);
+        border: 2px solid var(--border);
+        box-shadow: 7px 7px 0 var(--shadow);
+        padding: 20px;
+        display: grid;
+        gap: 12px;
+      }
+
+      .modal-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="app">
+      <header class="topbar">
+        <div class="brand">
+          <h1>TaskBoard</h1>
+          <p>Lightweight sprint task manager</p>
+        </div>
+        <div class="top-actions">
+          <button
+            id="theme-toggle"
+            type="button"
+            aria-label="Toggle dark mode"
+            aria-pressed="false"
+          >
+            Toggle dark mode
+          </button>
+          <button id="about-btn" type="button">About</button>
+        </div>
+      </header>
+
+      <section class="panel" aria-label="Task controls">
+        <form id="add-task-form" class="row">
+          <input
+            id="new-task-input"
+            type="text"
+            placeholder="New task title..."
+            aria-label="New task title"
+          />
+          <button id="add-task-btn" class="primary" type="submit">
+            Add task
+          </button>
+        </form>
+
+        <form id="search-form" class="row">
+          <input
+            id="search-input"
+            type="search"
+            placeholder="Search tasks..."
+            aria-label="Search tasks"
+          />
+          <button id="search-btn" type="submit">Search</button>
+          <button id="clear-completed-btn" class="danger" type="button">
+            Clear completed
+          </button>
+        </form>
+
+        <p id="status-note" class="status-note" role="status" aria-live="polite"></p>
+
+        <ul id="task-list" class="task-list" aria-label="Tasks"></ul>
+
+        <div class="stats">
+          <span id="task-counts">0 total · 0 open · 0 completed</span>
+          <span>Offline demo data</span>
+        </div>
+      </section>
+    </main>
+
+    <div
+      id="about-backdrop"
+      class="modal-backdrop"
+      data-open="false"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="about-title"
+    >
+      <div class="modal">
+        <div class="modal-head">
+          <h2 id="about-title">About TaskBoard</h2>
+          <button id="close-about-btn" class="small" type="button">Close</button>
+        </div>
+        <p>
+          TaskBoard is a deterministic sample web application built as a local
+          test target for UIAutopsy. All task data lives strictly in page memory.
+        </p>
+      </div>
+    </div>
+
+    <script>
+      const INITIAL_TASKS = [
+        { id: 1, title: "Review design mockup", tag: "UI", done: false },
+        { id: 2, title: "Ship v1 API docs", tag: "Docs", done: true },
+        { id: 3, title: "Fix footer alignment", tag: "CSS", done: true },
+        { id: 4, title: "Audit color contrast", tag: "A11y", done: false },
+        { id: 5, title: "Write release checklist", tag: "QA", done: false },
+      ];
+
+      let tasks = INITIAL_TASKS.map((t) => ({ ...t }));
+      let nextTaskId = INITIAL_TASKS.length + 1;
+      let activeQuery = "";
+
+      const taskListEl = document.getElementById("task-list");
+      const taskCountsEl = document.getElementById("task-counts");
+      const statusNoteEl = document.getElementById("status-note");
+      const themeToggleBtn = document.getElementById("theme-toggle");
+      const aboutBtn = document.getElementById("about-btn");
+      const closeAboutBtn = document.getElementById("close-about-btn");
+      const aboutBackdrop = document.getElementById("about-backdrop");
+      const addTaskForm = document.getElementById("add-task-form");
+      const newTaskInput = document.getElementById("new-task-input");
+      const searchForm = document.getElementById("search-form");
+      const searchInput = document.getElementById("search-input");
+      const clearCompletedBtn = document.getElementById("clear-completed-btn");
+
+      function renderTasks() {
+        const query = activeQuery.trim().toLowerCase();
+        const visible = query
+          ? tasks.filter((t) => t.title.toLowerCase().includes(query))
+          : tasks;
+
+        taskListEl.innerHTML = "";
+        if (visible.length === 0) {
+          const empty = document.createElement("li");
+          empty.className = "empty";
+          empty.textContent = query
+            ? `No tasks match "${activeQuery.trim()}".`
+            : "No tasks yet.";
+          taskListEl.appendChild(empty);
+        } else {
+          visible.forEach((task) => {
+            const li = document.createElement("li");
+            li.className = "task-item";
+
+            const label = document.createElement("label");
+            label.className = "task-label";
+
+            const checkbox = document.createElement("input");
+            checkbox.type = "checkbox";
+            checkbox.checked = task.done;
+            checkbox.setAttribute("aria-label", `Mark ${task.title} complete`);
+            checkbox.addEventListener("change", () => {
+              task.done = checkbox.checked;
+              renderTasks();
+            });
+
+            const title = document.createElement("span");
+            title.className = task.done ? "task-title done" : "task-title";
+            title.textContent = task.title;
+
+            const tag = document.createElement("span");
+            tag.className = "tag";
+            tag.textContent = task.tag;
+
+            label.append(checkbox, title, tag);
+
+            const delBtn = document.createElement("button");
+            delBtn.type = "button";
+            delBtn.className = "small";
+            delBtn.textContent = "Delete";
+            delBtn.setAttribute("aria-label", `Delete ${task.title}`);
+            delBtn.addEventListener("click", () => {
+              tasks = tasks.filter((item) => item.id !== task.id);
+              statusNoteEl.textContent = `Deleted "${task.title}".`;
+              renderTasks();
+            });
+
+            li.append(label, delBtn);
+            taskListEl.appendChild(li);
+          });
+        }
+
+        const completed = tasks.filter((t) => t.done).length;
+        const open = tasks.length - completed;
+        taskCountsEl.textContent = `${tasks.length} total · ${open} open · ${completed} completed`;
+      }
+
+      // Working control: About modal
+      function setAboutOpen(open) {
+        aboutBackdrop.setAttribute("data-open", open ? "true" : "false");
+        if (open) {
+          closeAboutBtn.focus();
+        } else {
+          aboutBtn.focus();
+        }
+      }
+
+      aboutBtn.addEventListener("click", () => setAboutOpen(true));
+      closeAboutBtn.addEventListener("click", () => setAboutOpen(false));
+      aboutBackdrop.addEventListener("click", (event) => {
+        if (event.target === aboutBackdrop) setAboutOpen(false);
+      });
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && aboutBackdrop.getAttribute("data-open") === "true") {
+          setAboutOpen(false);
+        }
+      });
+
+      // Fixed control #1: Dark mode toggle
+      themeToggleBtn.addEventListener("click", () => {
+        const root = document.documentElement;
+        const isDark = root.getAttribute("data-theme") === "dark";
+        const nextTheme = isDark ? "light" : "dark";
+        root.setAttribute("data-theme", nextTheme);
+        themeToggleBtn.setAttribute("aria-pressed", String(nextTheme === "dark"));
+        statusNoteEl.textContent = `Switched to ${nextTheme} theme.`;
+      });
+
+      // Fixed control #2: Search filter
+      searchForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        activeQuery = searchInput.value;
+        const trimmed = activeQuery.trim();
+        renderTasks();
+        if (trimmed) {
+          const shown = taskListEl.querySelectorAll(".task-item").length;
+          statusNoteEl.textContent = `Showing ${shown} of ${tasks.length} tasks for "${trimmed}".`;
+        } else {
+          statusNoteEl.textContent = `Showing all ${tasks.length} tasks.`;
+        }
+      });
+
+      // Fixed control #3: Clear completed
+      clearCompletedBtn.addEventListener("click", () => {
+        const before = tasks.length;
+        tasks = tasks.filter((t) => !t.done);
+        const removed = before - tasks.length;
+        statusNoteEl.textContent =
+          removed > 0
+            ? `Cleared ${removed} completed task${removed === 1 ? "" : "s"}.`
+            : "No completed tasks to clear.";
+        renderTasks();
+      });
+
+      // Fixed control #4: Add task
+      addTaskForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const title = newTaskInput.value.trim();
+        if (!title) {
+          statusNoteEl.textContent = "Please enter a task title.";
+          newTaskInput.focus();
+          return;
+        }
+        tasks.push({ id: nextTaskId++, title, tag: "New", done: false });
+        newTaskInput.value = "";
+        statusNoteEl.textContent = `Added task "${title}".`;
+        renderTasks();
+      });
+
+      renderTasks();
+    </script>
+  </body>
+</html>

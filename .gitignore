@@ -1,0 +1,45 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials*.json
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+env/
+
+# Node / Next.js
+node_modules/
+frontend/.next/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+
+# Temporary & runtime files
+tmp/
+temp/
+uiautopsy/
+*.log
+
+# Generated context dumps
+PROJECT_CONTEXT.md
+PROJECT_SUMMARY.md
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
