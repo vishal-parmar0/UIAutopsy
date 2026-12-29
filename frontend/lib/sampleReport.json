@@ -1,0 +1,103 @@
+{
+  "capturedAt": "2026-12-28",
+  "auditId": "8f56ba24a958075b34dba67aa8f04721",
+  "appTitle": "TaskBoard (Historical Broken Demo Snapshot)",
+  "targetUrl": "TaskBoard broken demo (offline historical capture)",
+  "sourceNote": "Pre-captured offline report from an earlier TaskBoard broken-demo audit run. No backend API calls are made on this page.",
+  "snapshotImage": "/sample/snapshot.png",
+  "totals": {
+    "found": 16,
+    "tested": 6,
+    "works": 2,
+    "broken": 4,
+    "unclear": 0,
+    "missing": 0
+  },
+  "results": [
+    {
+      "controlId": 1,
+      "name": "Dark mode",
+      "role": "button",
+      "status": "broken",
+      "decidedBy": "code",
+      "tries": 2,
+      "reason": "Clicking Dark mode produced no observable visual or DOM change across two isolated attempts; the page stayed on Theme: Light.",
+      "beforeImage": "/sample/ctrl-1-before.png",
+      "afterImage": "/sample/ctrl-1-after.png",
+      "diffs": [
+        "No observable DOM or theme change detected after try 1 and try 2."
+      ]
+    },
+    {
+      "controlId": 2,
+      "name": "About",
+      "role": "button",
+      "status": "works",
+      "decidedBy": "ai",
+      "tries": 1,
+      "reason": "Clicking About opened the About TaskBoard modal dialog with app details and a Close button.",
+      "beforeImage": "/sample/ctrl-2-before.png",
+      "afterImage": "/sample/ctrl-2-after.png",
+      "diffs": [
+        "Modal dialog \"About TaskBoard\" became visible with a Close button."
+      ]
+    },
+    {
+      "controlId": 4,
+      "name": "Add task",
+      "role": "button",
+      "status": "broken",
+      "decidedBy": "code",
+      "tries": 2,
+      "reason": "Clicking Add task produced no observable change across two isolated attempts; task count remained unchanged.",
+      "beforeImage": "/sample/ctrl-4-before.png",
+      "afterImage": "/sample/ctrl-4-after.png",
+      "diffs": [
+        "No observable DOM change detected after try 1 and try 2."
+      ]
+    },
+    {
+      "controlId": 6,
+      "name": "Search",
+      "role": "button",
+      "status": "broken",
+      "decidedBy": "code",
+      "tries": 2,
+      "reason": "Clicking Search produced no observable filtering or state change across two isolated attempts; all listed tasks stayed visible.",
+      "beforeImage": "/sample/ctrl-6-before.png",
+      "afterImage": "/sample/ctrl-6-after.png",
+      "diffs": [
+        "No observable DOM change detected after try 1 and try 2."
+      ]
+    },
+    {
+      "controlId": 10,
+      "name": "Clear completed",
+      "role": "button",
+      "status": "broken",
+      "decidedBy": "code",
+      "tries": 2,
+      "reason": "Clicking Clear completed did not remove the completed task \"Buy groceries\" across two isolated attempts.",
+      "beforeImage": "/sample/ctrl-10-before.png",
+      "afterImage": "/sample/ctrl-10-after.png",
+      "diffs": [
+        "No observable DOM change detected; completed row remained visible."
+      ]
+    },
+    {
+      "controlId": 12,
+      "name": "Delete (Review design mockup)",
+      "role": "button",
+      "status": "works",
+      "decidedBy": "ai",
+      "tries": 1,
+      "reason": "Clicking Delete removed the targeted \"Review design mockup\" row and updated remaining count from 2 to 1.",
+      "beforeImage": "/sample/ctrl-12-before.png",
+      "afterImage": "/sample/ctrl-12-after.png",
+      "diffs": [
+        "Removed row \"Review design mockup\" and left \"Buy groceries\" and \"Send project update\".",
+        "Counter text changed from \"2 tasks remaining\" to \"1 task remaining\"."
+      ]
+    }
+  ]
+}
