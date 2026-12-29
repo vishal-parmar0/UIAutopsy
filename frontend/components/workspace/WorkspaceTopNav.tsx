@@ -1,11 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import type { Audit, ScanResponse } from "../../lib/types";
-import { ExportMenu } from "../ExportMenu";
-import { BrandMark } from "../Icons";
-import { LoadingDots } from "../LoadingDots";
-import { ThemeToggle } from "../ThemeToggle";
+import { BrandMark, IconDownload } from "@/components/Icons";
+import { LoadingDots } from "@/components/LoadingDots";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import styles from "./workspace.module.css";
 
 interface WorkspaceTopNavProps {
@@ -13,9 +11,9 @@ interface WorkspaceTopNavProps {
   onUrlChange: (value: string) => void;
   onUrlEnter: () => void;
   statusLabel: string;
-  statusKind: "idle" | "running" | "done" | "error";
-  audit: Audit | null;
-  scan: ScanResponse | null;
+  statusKind: "ready" | "running" | "done" | "error";
+  canExport: boolean;
+  onExport: () => void;
   onDoneClick?: () => void;
 }
 
@@ -25,63 +23,80 @@ export function WorkspaceTopNav({
   onUrlEnter,
   statusLabel,
   statusKind,
-  audit,
-  scan,
+  canExport,
+  onExport,
   onDoneClick,
 }: WorkspaceTopNavProps) {
-  const pillClass =
+  const statusClass =
     statusKind === "running"
-      ? `${styles.statusPill} ${styles.statusRunning}`
+      ? styles.statusRunning
       : statusKind === "done"
-        ? `${styles.statusPill} ${styles.statusDone}`
-        : statusKind === "error"
-          ? `${styles.statusPill} ${styles.statusError}`
-          : styles.statusPill;
+      ? styles.statusDone
+      : statusKind === "error"
+      ? styles.statusError
+      : styles.statusReady;
 
   return (
     <header className={styles.topNav}>
-      <div className={styles.topBrandGroup}>
-        <Link href="/" className={styles.brandLink}>
-          <BrandMark size={22} />
-          <span>UIAutopsy</span>
+      <div className={styles.topLeft}>
+        <Link href="/" className={styles.brandBtn} aria-label="UIAutopsy home">
+          <BrandMark variant="dark" size={22} />
+          <span className={styles.brandName}>UIAUTOPSY</span>
         </Link>
-        <Link href="/sample" className={`${styles.btn} ${styles.btnSmall}`}>
-          Sample
-        </Link>
-      </div>
-
-      <div className={styles.urlBarWrap}>
+        <span className={styles.sep} aria-hidden="true">/</span>
         <input
-          className={styles.urlInput}
           type="url"
-          aria-label="Target website URL"
-          placeholder="https://example.com"
+          className={styles.urlInput}
           value={targetUrl}
           onChange={(e) => onUrlChange(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter") onUrlEnter();
+            if (e.key === "Enter") {
+              e.preventDefault();
+              onUrlEnter();
+            }
           }}
+          placeholder="Paste app URL (https://...)"
+          aria-label="Target app URL"
+          title="Paste or edit the target app URL"
         />
-      </div>
-
-      <div className={styles.topRight}>
         {statusKind === "done" && onDoneClick ? (
           <button
             type="button"
-            className={pillClass}
+            className={`${styles.statusPill} ${statusClass} ${styles.statusBtn}`}
             onClick={onDoneClick}
-            title="Start a new audit"
+            title="Done — click to return to the New Audit page"
+            aria-label="Done — return to New Audit page"
           >
             {statusLabel}
           </button>
-        ) : (
-          <span className={pillClass} role="status" aria-live="polite">
-            {statusLabel}
-            {statusKind === "running" && <LoadingDots />}
+        ) : statusKind !== "ready" ? (
+          <span className={`${styles.statusPill} ${statusClass}`} role="status">
+            {statusKind === "running" ? (
+              <>
+                {statusLabel.replace(/\.{3}$/, "")}
+                <LoadingDots />
+              </>
+            ) : (
+              statusLabel
+            )}
           </span>
+        ) : null}
+      </div>
+
+      <div className={styles.topRight}>
+        {canExport && (
+          <button
+            type="button"
+            className={`${styles.navBtn} ${styles.navBtnAmber}`}
+            onClick={onExport}
+            aria-label="Export report"
+            title="Export report"
+          >
+            <IconDownload size={13} />
+            <span className={styles.navBtnText}>Export</span>
+          </button>
         )}
-        <ExportMenu audit={audit} scan={scan} disabled={!audit} />
-        <ThemeToggle className={`${styles.btn} ${styles.btnSmall}`} compact />
+        <ThemeToggle className={styles.navBtn} />
       </div>
     </header>
   );

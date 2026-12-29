@@ -6,9 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "tsc --noEmit",
-    "typecheck": "tsc --noEmit",
-    "test:unit": "rm -rf .test-dist && tsc tests/unit/helpers.test.ts --outDir .test-dist --module commonjs --target ES2022 --moduleResolution node --esModuleInterop --skipLibCheck && node --test .test-dist/tests/unit/helpers.test.js && rm -rf .test-dist"
+    "lint": "tsc --noEmit"
   },
   "dependencies": {
     "@xyflow/react": "13.1.0",

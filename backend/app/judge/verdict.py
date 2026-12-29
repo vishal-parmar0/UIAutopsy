@@ -1,38 +1,45 @@
-"""Aggregate audit totals and honest N-of-M reporting helpers."""
-
 from __future__ import annotations
 
-from app.models import AuditResult, AuditTotals, MissingItem
+from typing import Literal
+
+JudgeAnswer = Literal["matches", "does_not_match", "unsure"]
+ResultStatus = Literal["works", "broken", "unclear", "missing"]
 
 
-def compute_audit_totals(
-    found_count: int,
-    results: list[AuditResult],
-    missing: list[MissingItem],
-) -> AuditTotals:
-    """Compute exact verdict totals without inflating or hiding uncertain results."""
-    works = sum(1 for r in results if r.deterministic_verdict.status == "works")
-    broken = sum(1 for r in results if r.deterministic_verdict.status == "broken")
-    unclear = sum(1 for r in results if r.deterministic_verdict.status == "unclear")
-    not_found = sum(1 for r in results if r.deterministic_verdict.status == "not_found")
-    tested = len(results)
-    skipped = max(0, found_count - tested)
+def map_single_answer(answer: JudgeAnswer) -> ResultStatus:
+    if answer == "matches":
+        return "works"
+    if answer == "does_not_match":
+        return "broken"
+    return "unclear"
 
-    return AuditTotals(
-        found=max(0, found_count),
-        tested=tested,
-        skipped=skipped,
-        works=works,
-        broken=broken,
-        unclear=unclear,
-        not_found=not_found,
-        missing=len(missing),
+
+def resolve_judgement(
+    first_answer: JudgeAnswer,
+    first_reason: str,
+    second_answer: JudgeAnswer | None = None,
+    second_reason: str | None = None,
+) -> tuple[ResultStatus, str, int]:
+    """Map Gemma judgement(s) to final status, reason, and try count.
+
+    Rule: if Gemma says does_not_match, repeat once. If the two answers differ -> Unclear.
+    """
+    if first_answer == "matches":
+        return "works", first_reason or "Observed change matches expected behavior.", 1
+
+    if first_answer == "unsure":
+        return "unclear", first_reason or "AI could not determine if the change matched.", 1
+
+    # first_answer == "does_not_match"
+    if second_answer is None:
+        return "unclear", "Initial mismatch could not be confirmed on repeat.", 1
+
+    if second_answer == "does_not_match":
+        reason = second_reason or first_reason or "Observed change did not match expected behavior."
+        return "broken", f"{reason} (confirmed on repeat)", 2
+
+    return (
+        "unclear",
+        f"AI judgements disagreed across two tries ({first_answer} vs {second_answer}).",
+        2,
     )
-
-
-def format_audit_summary(totals: AuditTotals, *, cancelled: bool = False, total_selected: int = 0) -> str:
-    """Format honest report headline: always 'N of M tested controls passed.'"""
-    base = f"{totals.works} of {totals.tested} tested controls passed."
-    if cancelled:
-        return f"Cancelled after {totals.tested} of {total_selected} controls ({base[:-1]})."
-    return base

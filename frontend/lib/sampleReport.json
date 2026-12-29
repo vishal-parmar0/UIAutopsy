@@ -1,109 +1,509 @@
 {
-  "capturedAt": "2026-12-29",
-  "auditId": "42ef69de946a9cf7db828311bdc60319",
-  "appTitle": "TaskBoard (Broken Demo)",
-  "targetUrl": "demo/broken/index.html (offline real Chromium capture)",
-  "sourceNote": "Pre-captured offline report generated directly from demo/broken/index.html using real headless Chromium deterministic checks. No backend API calls are made on this page.",
-  "snapshotImage": "/sample/snapshot.png",
-  "totals": {
-    "found": 17,
-    "tested": 6,
-    "works": 2,
-    "broken": 4,
-    "unclear": 0,
-    "missing": 0
-  },
-  "results": [
-    {
-      "controlId": 1,
-      "name": "Toggle dark mode",
-      "role": "button",
-      "status": "broken",
-      "decidedBy": "code",
-      "tries": 2,
-      "reason": "Clicking/interacting with 'Toggle dark mode' produced no observable DOM, style, URL, dialog, download, or storage change across 2 isolated attempts.",
-      "beforeImage": "/sample/ctrl-1-before.png",
-      "afterImage": "/sample/ctrl-1-after.png",
-      "diffs": [
-        "No observable DOM, style, URL, or event change detected."
-      ]
+  "capturedAt": "2026-12-28",
+  "sourceNote": "Saved from a real UIAutopsy run against the TaskBoard broken demo (/demo/broken). No API calls are made on this page.",
+  "snapshot": "/sample/snapshot.png",
+  "audit": {
+    "id": "8f56ba24a958075b34dba67aa8f04721",
+    "url": "http://localhost:3000/demo/broken",
+    "state": "done",
+    "done": 6,
+    "total": 6,
+    "message": "2 of 6 tested controls passed.",
+    "results": [
+      {
+        "control_id": 1,
+        "status": "broken",
+        "decided_by": "code",
+        "reason": "No observable change occurred after clicking (confirmed on repeat in a fresh browser context).",
+        "before_image": "/sample/ctrl-1-before.png",
+        "after_image": "/sample/ctrl-1-after.png",
+        "tries": 2,
+        "control_name": "Toggle dark mode",
+        "control_role": "button",
+        "expected_change": "Clicking 'Toggle dark mode' should produce a visible change matching its label.",
+        "actions_log": [
+          "Clicked button 'Toggle dark mode'"
+        ],
+        "diffs": [],
+        "errors": []
+      },
+      {
+        "control_id": 6,
+        "status": "broken",
+        "decided_by": "code",
+        "reason": "No observable change occurred after clicking (confirmed on repeat in a fresh browser context).",
+        "before_image": "/sample/ctrl-6-before.png",
+        "after_image": "/sample/ctrl-6-after.png",
+        "tries": 2,
+        "control_name": "Search",
+        "control_role": "button",
+        "expected_change": "Clicking 'Search' should produce a visible change matching its label.",
+        "actions_log": [
+          "Clicked button 'Search'"
+        ],
+        "diffs": [],
+        "errors": []
+      },
+      {
+        "control_id": 10,
+        "status": "broken",
+        "decided_by": "code",
+        "reason": "No observable change occurred after clicking (confirmed on repeat in a fresh browser context).",
+        "before_image": "/sample/ctrl-10-before.png",
+        "after_image": "/sample/ctrl-10-after.png",
+        "tries": 2,
+        "control_name": "Clear completed",
+        "control_role": "button",
+        "expected_change": "Clicking 'Clear completed' should produce a visible change matching its label.",
+        "actions_log": [
+          "Clicked button 'Clear completed'"
+        ],
+        "diffs": [],
+        "errors": []
+      },
+      {
+        "control_id": 2,
+        "status": "works",
+        "decided_by": "ai",
+        "reason": "Clicking the 'About' button correctly produced a modal dialog containing information about the application, as expected.",
+        "before_image": "/sample/ctrl-2-before.png",
+        "after_image": "/sample/ctrl-2-after.png",
+        "tries": 1,
+        "control_name": "About",
+        "control_role": "button",
+        "expected_change": "Clicking 'About' should produce a visible change matching its label.",
+        "actions_log": [
+          "Clicked button 'About'"
+        ],
+        "diffs": [
+          "Modal/dialog appeared: 'About TaskBoard\n\nTaskBoard is a tiny sample app created inside the UIAutopsy repository to test real-browser control checks and Gemma 4 judgement.\n\nClose'",
+          "Text added (3 line(s)): 'About TaskBoard'; 'TaskBoard is a tiny sample app created inside the UIAutopsy repository to test r'; 'Close'"
+        ],
+        "errors": []
+      },
+      {
+        "control_id": 4,
+        "status": "broken",
+        "decided_by": "code",
+        "reason": "No observable change occurred after clicking (confirmed on repeat in a fresh browser context).",
+        "before_image": "/sample/ctrl-4-before.png",
+        "after_image": "/sample/ctrl-4-after.png",
+        "tries": 2,
+        "control_name": "Add task",
+        "control_role": "button",
+        "expected_change": "Clicking 'Add task' should produce a visible change matching its label.",
+        "actions_log": [
+          "Clicked button 'Add task'"
+        ],
+        "diffs": [],
+        "errors": []
+      },
+      {
+        "control_id": 12,
+        "status": "works",
+        "decided_by": "ai",
+        "reason": "The 'Review design mockup' task was removed from the list and the remaining task count updated from 2 to 1, which matches the expected behavior of the delete button.",
+        "before_image": "/sample/ctrl-12-before.png",
+        "after_image": "/sample/ctrl-12-after.png",
+        "tries": 1,
+        "control_name": "Delete Review design mockup",
+        "control_role": "button",
+        "expected_change": "Clicking 'Delete Review design mockup' should produce a visible change matching its label.",
+        "actions_log": [
+          "Clicked button 'Delete Review design mockup'"
+        ],
+        "diffs": [
+          "Text removed (3 line(s)): 'Review design mockup'; 'Delete'; '2 tasks remaining'",
+          "Text added (1 line(s)): '1 task remaining'",
+          "Form value 'Complete Review design mockup' changed from 'unchecked' to ''",
+          "Control state 'Complete Review design mockup' changed from 'checked=false' to ''"
+        ],
+        "errors": []
+      }
+    ],
+    "totals": {
+      "found": 16,
+      "tested": 6,
+      "skipped": 10,
+      "works": 2,
+      "broken": 4,
+      "unclear": 0,
+      "missing": 0
     },
-    {
-      "controlId": 2,
-      "name": "About",
-      "role": "button",
-      "status": "works",
-      "decidedBy": "code",
-      "tries": 1,
-      "reason": "Observable state change verified after interacting with 'About': Dialog opened: 'About TaskBoard Close TaskBoard is a deterministic sample web application built as a local test target for UIAutopsy. All ta",
-      "beforeImage": "/sample/ctrl-2-before.png",
-      "afterImage": "/sample/ctrl-2-after.png",
-      "diffs": [
-        "Dialog opened: 'About TaskBoard Close TaskBoard is a deterministic sample web application built as a local test target for UIAutopsy. All task data lives st'",
-        "Visible headings changed",
-        "Control button:close-about-btn visible changed: False -> True"
-      ]
-    },
-    {
-      "controlId": 4,
-      "name": "Add task",
-      "role": "button",
-      "status": "broken",
-      "decidedBy": "code",
-      "tries": 2,
-      "reason": "Clicking/interacting with 'Add task' produced no observable DOM, style, URL, dialog, download, or storage change across 2 isolated attempts.",
-      "beforeImage": "/sample/ctrl-4-before.png",
-      "afterImage": "/sample/ctrl-4-after.png",
-      "diffs": [
-        "No observable DOM, style, URL, or event change detected."
-      ]
-    },
-    {
-      "controlId": 6,
-      "name": "Search",
-      "role": "button",
-      "status": "broken",
-      "decidedBy": "code",
-      "tries": 2,
-      "reason": "Clicking/interacting with 'Search' produced no observable DOM, style, URL, dialog, download, or storage change across 2 isolated attempts.",
-      "beforeImage": "/sample/ctrl-6-before.png",
-      "afterImage": "/sample/ctrl-6-after.png",
-      "diffs": [
-        "No observable DOM, style, URL, or event change detected."
-      ]
-    },
-    {
-      "controlId": 7,
-      "name": "Clear completed",
-      "role": "button",
-      "status": "broken",
-      "decidedBy": "code",
-      "tries": 2,
-      "reason": "Clicking/interacting with 'Clear completed' produced no observable DOM, style, URL, dialog, download, or storage change across 2 isolated attempts.",
-      "beforeImage": "/sample/ctrl-7-before.png",
-      "afterImage": "/sample/ctrl-7-after.png",
-      "diffs": [
-        "No observable DOM, style, URL, or event change detected."
-      ]
-    },
-    {
-      "controlId": 8,
-      "name": "Delete Review design mockup",
-      "role": "button",
-      "status": "works",
-      "decidedBy": "code",
-      "tries": 1,
-      "reason": "Observable state change verified after interacting with 'Delete Review design mockup': Status/feedback updated: 'Deleted \"Review design mockup\".'",
-      "beforeImage": "/sample/ctrl-8-before.png",
-      "afterImage": "/sample/ctrl-8-after.png",
-      "diffs": [
-        "Status/feedback updated: 'Deleted \"Review design mockup\".'",
-        "List item count changed: 5 -> 4",
-        "Removed item: 'Review design mockupUIDelete'",
-        "Control removed: button:Delete Review design mockup",
-        "Control removed: input:Mark Review design mockup complete",
-        "Form value input:Mark Review design mockup complete changed: 'unchecked' -> None"
-      ]
-    }
-  ]
+    "missing": [],
+    "controls": [
+      {
+        "id": 1,
+        "role": "button",
+        "name": "Toggle dark mode",
+        "box": {
+          "x": 788.0,
+          "y": 67.0,
+          "w": 95.0,
+          "h": 34.0
+        },
+        "locator": "#dark-toggle",
+        "disabled": false,
+        "tag": "button",
+        "href": null,
+        "input_type": null
+      },
+      {
+        "id": 2,
+        "role": "button",
+        "name": "About",
+        "box": {
+          "x": 891.0,
+          "y": 67.0,
+          "w": 64.0,
+          "h": 34.0
+        },
+        "locator": "#about-btn",
+        "disabled": false,
+        "tag": "button",
+        "href": null,
+        "input_type": null
+      },
+      {
+        "id": 3,
+        "role": "textbox",
+        "name": "New task",
+        "box": {
+          "x": 325.0,
+          "y": 127.0,
+          "w": 540.0,
+          "h": 37.0
+        },
+        "locator": "#new-task",
+        "disabled": false,
+        "tag": "input",
+        "href": null,
+        "input_type": "text"
+      },
+      {
+        "id": 4,
+        "role": "button",
+        "name": "Add task",
+        "box": {
+          "x": 873.0,
+          "y": 127.0,
+          "w": 82.0,
+          "h": 37.0
+        },
+        "locator": "#add-btn",
+        "disabled": false,
+        "tag": "button",
+        "href": null,
+        "input_type": null
+      },
+      {
+        "id": 5,
+        "role": "searchbox",
+        "name": "Search tasks",
+        "box": {
+          "x": 325.0,
+          "y": 176.0,
+          "w": 552.0,
+          "h": 37.0
+        },
+        "locator": "#search-input",
+        "disabled": false,
+        "tag": "input",
+        "href": null,
+        "input_type": "search"
+      },
+      {
+        "id": 6,
+        "role": "button",
+        "name": "Search",
+        "box": {
+          "x": 885.0,
+          "y": 176.0,
+          "w": 70.0,
+          "h": 37.0
+        },
+        "locator": "#search-btn",
+        "disabled": false,
+        "tag": "button",
+        "href": null,
+        "input_type": null
+      },
+      {
+        "id": 7,
+        "role": "button",
+        "name": "All",
+        "box": {
+          "x": 325.0,
+          "y": 227.0,
+          "w": 42.0,
+          "h": 34.0
+        },
+        "locator": "main:nth-of-type(1) > div:nth-of-type(3) > div:nth-of-type(1) > button:nth-of-type(1)",
+        "disabled": false,
+        "tag": "button",
+        "href": null,
+        "input_type": null
+      },
+      {
+        "id": 8,
+        "role": "button",
+        "name": "Active",
+        "box": {
+          "x": 373.0,
+          "y": 227.0,
+          "w": 66.0,
+          "h": 34.0
+        },
+        "locator": "main:nth-of-type(1) > div:nth-of-type(3) > div:nth-of-type(1) > button:nth-of-type(2)",
+        "disabled": false,
+        "tag": "button",
+        "href": null,
+        "input_type": null
+      },
+      {
+        "id": 9,
+        "role": "button",
+        "name": "Completed",
+        "box": {
+          "x": 445.0,
+          "y": 227.0,
+          "w": 95.0,
+          "h": 34.0
+        },
+        "locator": "main:nth-of-type(1) > div:nth-of-type(3) > div:nth-of-type(1) > button:nth-of-type(3)",
+        "disabled": false,
+        "tag": "button",
+        "href": null,
+        "input_type": null
+      },
+      {
+        "id": 10,
+        "role": "button",
+        "name": "Clear completed",
+        "box": {
+          "x": 825.0,
+          "y": 227.0,
+          "w": 130.0,
+          "h": 34.0
+        },
+        "locator": "#clear-btn",
+        "disabled": false,
+        "tag": "button",
+        "href": null,
+        "input_type": null
+      },
+      {
+        "id": 11,
+        "role": "checkbox",
+        "name": "Complete Review design mockup",
+        "box": {
+          "x": 338.0,
+          "y": 304.0,
+          "w": 13.0,
+          "h": 13.0
+        },
+        "locator": "input[aria-label=\"Complete\\ Review\\ design\\ mockup\"]",
+        "disabled": false,
+        "tag": "input",
+        "href": null,
+        "input_type": "checkbox"
+      },
+      {
+        "id": 12,
+        "role": "button",
+        "name": "Delete Review design mockup",
+        "box": {
+          "x": 882.0,
+          "y": 297.0,
+          "w": 60.0,
+          "h": 27.0
+        },
+        "locator": "button[aria-label=\"Delete\\ Review\\ design\\ mockup\"]",
+        "disabled": false,
+        "tag": "button",
+        "href": null,
+        "input_type": null
+      },
+      {
+        "id": 13,
+        "role": "checkbox",
+        "name": "Complete Buy groceries",
+        "box": {
+          "x": 338.0,
+          "y": 361.0,
+          "w": 13.0,
+          "h": 13.0
+        },
+        "locator": "input[aria-label=\"Complete\\ Buy\\ groceries\"]",
+        "disabled": false,
+        "tag": "input",
+        "href": null,
+        "input_type": "checkbox"
+      },
+      {
+        "id": 14,
+        "role": "button",
+        "name": "Delete Buy groceries",
+        "box": {
+          "x": 882.0,
+          "y": 354.0,
+          "w": 60.0,
+          "h": 27.0
+        },
+        "locator": "button[aria-label=\"Delete\\ Buy\\ groceries\"]",
+        "disabled": false,
+        "tag": "button",
+        "href": null,
+        "input_type": null
+      },
+      {
+        "id": 15,
+        "role": "checkbox",
+        "name": "Complete Send project update",
+        "box": {
+          "x": 338.0,
+          "y": 418.0,
+          "w": 13.0,
+          "h": 13.0
+        },
+        "locator": "input[aria-label=\"Complete\\ Send\\ project\\ update\"]",
+        "disabled": false,
+        "tag": "input",
+        "href": null,
+        "input_type": "checkbox"
+      },
+      {
+        "id": 16,
+        "role": "button",
+        "name": "Delete Send project update",
+        "box": {
+          "x": 882.0,
+          "y": 411.0,
+          "w": 60.0,
+          "h": 27.0
+        },
+        "locator": "button[aria-label=\"Delete\\ Send\\ project\\ update\"]",
+        "disabled": false,
+        "tag": "button",
+        "href": null,
+        "input_type": null
+      }
+    ],
+    "plans": [
+      {
+        "control_id": 1,
+        "purpose": "Interact with button 'Toggle dark mode'.",
+        "expected_change": "Clicking 'Toggle dark mode' should produce a visible change matching its label.",
+        "setup_steps": [],
+        "risky": false
+      },
+      {
+        "control_id": 2,
+        "purpose": "Interact with button 'About'.",
+        "expected_change": "Clicking 'About' should produce a visible change matching its label.",
+        "setup_steps": [],
+        "risky": false
+      },
+      {
+        "control_id": 3,
+        "purpose": "Interact with textbox 'New task'.",
+        "expected_change": "Typing into 'New task' should update the input and show matching page response.",
+        "setup_steps": [],
+        "risky": false
+      },
+      {
+        "control_id": 4,
+        "purpose": "Interact with button 'Add task'.",
+        "expected_change": "Clicking 'Add task' should produce a visible change matching its label.",
+        "setup_steps": [],
+        "risky": false
+      },
+      {
+        "control_id": 5,
+        "purpose": "Interact with searchbox 'Search tasks'.",
+        "expected_change": "Typing into 'Search tasks' should update the input and show matching page response.",
+        "setup_steps": [],
+        "risky": false
+      },
+      {
+        "control_id": 6,
+        "purpose": "Interact with button 'Search'.",
+        "expected_change": "Clicking 'Search' should produce a visible change matching its label.",
+        "setup_steps": [],
+        "risky": false
+      },
+      {
+        "control_id": 7,
+        "purpose": "Interact with button 'All'.",
+        "expected_change": "Clicking 'All' should produce a visible change matching its label.",
+        "setup_steps": [],
+        "risky": false
+      },
+      {
+        "control_id": 8,
+        "purpose": "Interact with button 'Active'.",
+        "expected_change": "Clicking 'Active' should produce a visible change matching its label.",
+        "setup_steps": [],
+        "risky": false
+      },
+      {
+        "control_id": 9,
+        "purpose": "Interact with button 'Completed'.",
+        "expected_change": "Clicking 'Completed' should produce a visible change matching its label.",
+        "setup_steps": [],
+        "risky": false
+      },
+      {
+        "control_id": 10,
+        "purpose": "Interact with button 'Clear completed'.",
+        "expected_change": "Clicking 'Clear completed' should produce a visible change matching its label.",
+        "setup_steps": [],
+        "risky": false
+      },
+      {
+        "control_id": 11,
+        "purpose": "Interact with checkbox 'Complete Review design mockup'.",
+        "expected_change": "Clicking 'Complete Review design mockup' should produce a visible change matching its label.",
+        "setup_steps": [],
+        "risky": false
+      },
+      {
+        "control_id": 12,
+        "purpose": "Interact with button 'Delete Review design mockup'.",
+        "expected_change": "Clicking 'Delete Review design mockup' should produce a visible change matching its label.",
+        "setup_steps": [],
+        "risky": false
+      },
+      {
+        "control_id": 13,
+        "purpose": "Interact with checkbox 'Complete Buy groceries'.",
+        "expected_change": "Clicking 'Complete Buy groceries' should produce a visible change matching its label.",
+        "setup_steps": [],
+        "risky": false
+      },
+      {
+        "control_id": 14,
+        "purpose": "Interact with button 'Delete Buy groceries'.",
+        "expected_change": "Clicking 'Delete Buy groceries' should produce a visible change matching its label.",
+        "setup_steps": [],
+        "risky": false
+      },
+      {
+        "control_id": 15,
+        "purpose": "Interact with checkbox 'Complete Send project update'.",
+        "expected_change": "Clicking 'Complete Send project update' should produce a visible change matching its label.",
+        "setup_steps": [],
+        "risky": true
+      },
+      {
+        "control_id": 16,
+        "purpose": "Interact with button 'Delete Send project update'.",
+        "expected_change": "Clicking 'Delete Send project update' should produce a visible change matching its label.",
+        "setup_steps": [],
+        "risky": true
+      }
+    ],
+    "error": null,
+    "waiting_for_gemma": false
+  }
 }

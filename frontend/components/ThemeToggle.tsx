@@ -2,14 +2,12 @@
 
 import { useEffect, useState } from "react";
 
-const THEME_STORAGE_KEY = "uiautopsy_theme_v1";
-type ThemeMode = "dark" | "light";
+const THEME_KEY = "uiautopsy_theme_v1";
+export type ThemeMode = "dark" | "light";
 
-function readInitialTheme(): ThemeMode {
-  if (typeof document === "undefined") return "dark";
-  return document.documentElement.getAttribute("data-theme") === "light"
-    ? "light"
-    : "dark";
+function applyTheme(mode: ThemeMode) {
+  if (typeof document === "undefined") return;
+  document.documentElement.setAttribute("data-theme", mode);
 }
 
 export function ThemeToggle({
@@ -23,65 +21,51 @@ export function ThemeToggle({
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    setTheme(readInitialTheme());
+    let saved: ThemeMode = "dark";
+    try {
+      const raw = window.localStorage.getItem(THEME_KEY);
+      if (raw === "light" || raw === "dark") saved = raw;
+    } catch {
+      // Ignore storage access restrictions
+    }
+    setTheme(saved);
+    applyTheme(saved);
     setMounted(true);
   }, []);
 
   const toggle = () => {
     const next: ThemeMode = theme === "dark" ? "light" : "dark";
     setTheme(next);
-    document.documentElement.setAttribute("data-theme", next);
+    applyTheme(next);
     try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, next);
+      window.localStorage.setItem(THEME_KEY, next);
     } catch {
-      // Ignore storage quota or privacy-mode errors.
+      // Ignore storage access restrictions
     }
   };
 
-  const label = theme === "dark" ? "Light" : "Dark";
-  const ariaLabel =
-    mounted && theme === "dark"
-      ? "Switch to light theme"
-      : "Switch to dark theme";
+  const isDark = !mounted || theme === "dark";
+  const label = isDark ? "Light mode" : "Dark mode";
 
   return (
     <button
       type="button"
-      className={className}
       onClick={toggle}
-      aria-label={ariaLabel}
-      aria-pressed={mounted ? theme === "light" : false}
-      title={ariaLabel}
+      aria-label={`Switch to ${label}`}
+      title={`Switch to ${label}`}
+      className={className}
     >
-      {mounted && theme === "light" ? (
-        <svg
-          width="14"
-          height="14"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.2"
-          strokeLinecap="square"
-          aria-hidden="true"
-        >
-          <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+      {isDark ? (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="square" aria-hidden="true">
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1" />
         </svg>
       ) : (
-        <svg
-          width="14"
-          height="14"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.2"
-          strokeLinecap="square"
-          aria-hidden="true"
-        >
-          <circle cx="12" cy="12" r="4" />
-          <path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1" />
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="square" aria-hidden="true">
+          <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />
         </svg>
       )}
-      {!compact && <span>{label}</span>}
+      {!compact && <span>{isDark ? "Light" : "Dark"}</span>}
     </button>
   );
 }

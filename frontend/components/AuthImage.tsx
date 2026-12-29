@@ -1,98 +1,144 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { fetchProtectedImageUrl } from "../lib/api";
-import type { AuthCredentials } from "../lib/types";
+import { LoadingDots } from "@/components/LoadingDots";
+import { fetchProtectedImageUrl } from "@/lib/api";
+import type { AuthCredentials } from "@/lib/types";
+
+// Lightweight in-memory cache so 30 canvas cards reuse loaded screenshot blobs smoothly.
+const blobCache = new Map<string, string>();
+const inflightCache = new Map<string, Promise<string>>();
+
+function getCachedImageUrl(auth: AuthCredentials, runId: string, imageName: string): Promise<string> {
+  const key = `${runId}:${imageName}`;
+  const hit = blobCache.get(key);
+  if (hit) return Promise.resolve(hit);
+  const existing = inflightCache.get(key);
+  if (existing) return existing;
+  const p = fetchProtectedImageUrl({ auth, runId, imageName })
+    .then((url) => {
+      blobCache.set(key, url);
+      inflightCache.delete(key);
+      // Cap cache gently so long sessions never accumulate unbounded blobs.
+      if (blobCache.size > 160) {
+        const firstKey = blobCache.keys().next().value;
+        if (firstKey) {
+          const old = blobCache.get(firstKey);
+          if (old) URL.revokeObjectURL(old);
+          blobCache.delete(firstKey);
+        }
+      }
+      return url;
+    })
+    .catch((err) => {
+      inflightCache.delete(key);
+      throw err;
+    });
+  inflightCache.set(key, p);
+  return p;
+}
 
 interface AuthImageProps {
+  auth: AuthCredentials | null;
   runId: string;
-  imageName: string | null | undefined;
-  auth: AuthCredentials;
+  imageName: string;
   alt: string;
   className?: string;
-  onClick?: (objectUrl: string, alt: string) => void;
+  onClick?: (src: string) => void;
 }
 
 export function AuthImage({
+  auth,
   runId,
   imageName,
-  auth,
   alt,
   className,
   onClick,
 }: AuthImageProps) {
-  const [src, setSrc] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const cacheKey = `${runId}:${imageName}`;
+  const [src, setSrc] = useState<string | null>(() => blobCache.get(cacheKey) || null);
+  const [error, setError] = useState(false);
 
   useEffect(() => {
-    if (!imageName || !auth.value.trim()) {
-      setSrc(null);
-      setError(imageName ? "Auth required" : null);
+    let active = true;
+    const hit = blobCache.get(cacheKey);
+    if (hit) {
+      setSrc(hit);
+      setError(false);
       return;
     }
+    if (!auth) {
+      setSrc(null);
+      setError(true);
+      return;
+    }
+    setError(false);
+    setSrc(null);
 
-    let cancelled = false;
-    setError(null);
-
-    fetchProtectedImageUrl(runId, imageName, auth)
-      .then((objectUrl) => {
-        if (!cancelled) setSrc(objectUrl);
+    getCachedImageUrl(auth, runId, imageName)
+      .then((url) => {
+        if (active) setSrc(url);
       })
       .catch(() => {
-        if (!cancelled) {
-          setSrc(null);
-          setError("Screenshot unavailable");
-        }
+        if (active) setError(true);
       });
 
     return () => {
-      cancelled = true;
+      active = false;
     };
-  }, [runId, imageName, auth.mode, auth.value]);
-
-  if (!imageName) {
-    return (
-      <div className={className} role="img" aria-label={alt}>
-        No screenshot captured
-      </div>
-    );
-  }
+  }, [auth, runId, imageName, cacheKey]);
 
   if (error) {
     return (
-      <div className={className} role="img" aria-label={alt}>
-        {error}
+      <div
+        className={className}
+        style={{
+          padding: "16px 10px",
+          background: "var(--surface-container)",
+          color: "var(--on-surface-variant)",
+          fontSize: 11,
+          textAlign: "center",
+          border: "1px solid var(--outline-variant)",
+          display: "grid",
+          placeItems: "center",
+        }}
+      >
+        {auth ? "No preview" : "Enter access code or key to load preview"}
       </div>
     );
   }
 
   if (!src) {
     return (
-      <div className={className} aria-busy="true">
-        Loading screenshot...
+      <div
+        className={className}
+        style={{
+          padding: "16px 10px",
+          background: "var(--surface-container)",
+          color: "var(--on-surface-variant)",
+          fontSize: 11,
+          textAlign: "center",
+          border: "1px solid var(--outline-variant)",
+          display: "grid",
+          placeItems: "center",
+        }}
+      >
+        <span>
+          Loading
+          <LoadingDots />
+        </span>
       </div>
     );
   }
 
-  if (onClick) {
-    return (
-      <button
-        type="button"
-        onClick={() => onClick(src, alt)}
-        style={{
-          padding: 0,
-          border: "none",
-          background: "transparent",
-          cursor: "zoom-in",
-          display: "block",
-          width: "100%",
-        }}
-        aria-label={`Enlarge ${alt}`}
-      >
-        <img src={src} alt={alt} className={className} />
-      </button>
-    );
-  }
-
-  return <img src={src} alt={alt} className={className} />;
+  return (
+    <img
+      src={src}
+      alt={alt}
+      className={className}
+      onClick={onClick ? () => onClick(src) : undefined}
+      style={onClick ? { cursor: "zoom-in" } : undefined}
+      loading="lazy"
+    />
+  );
 }

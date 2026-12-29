@@ -1,7 +1,5 @@
-/* UIAutopsy Design System — 3D Halftone Editorial-Pixel (Dark & Light) */
-
 :root {
-  /* Surface & neutral tokens (Dark default) */
+  /* Core Halftone Dark tokens from Stitch design-systems/halftone-dark/DESIGN.md */
   --surface: #181818;
   --on-surface: #f5f2eb;
   --surface-container-low: #222222;
@@ -10,33 +8,24 @@
   --on-surface-variant: #b5b2aa;
   --outline: #101010;
   --outline-variant: #3d3d38;
-  --btn-border: #52524b;
-  --disabled-bg: #232320;
-  --disabled-text: #7d7a72;
-  --dot-base: #3a3a35;
-  --dot-lit: #d8d4c8;
-  --shadow-color: #090909;
-  --overlay-bg: rgba(16, 16, 16, 0.78);
 
-  /* Brand & semantic tokens */
   --primary: #d45d47;
   --on-primary: #101010;
-  --coral: #d45d47;
-  --on-coral: #101010;
-
   --secondary: #e9b63b;
   --on-secondary: #101010;
-  --amber: #e9b63b;
-  --on-amber: #101010;
-
   --tertiary: #7cb5c8;
   --on-tertiary: #101010;
-  --cyan: #7cb5c8;
-  --on-cyan: #101010;
-
   --violet: #5a4ae3;
   --on-violet: #ffffff;
 
+  --coral: #d45d47;
+  --on-coral: #101010;
+  --amber: #e9b63b;
+  --on-amber: #101010;
+  --cyan: #7cb5c8;
+  --on-cyan: #101010;
+
+  /* Verdict semantic tokens (always paired with icon + text label) */
   --works: #7cb5c8;
   --on-works: #101010;
   --broken: #d45d47;
@@ -46,15 +35,22 @@
   --not-found: #2e2e2e;
   --on-not-found: #f5f2eb;
 
-  /* Contextual tints & accessible accent text */
+  /* Theme-aware surfaces for dots, banners, tints, and high-contrast text */
+  --dot-base: #3a3a35;
+  --dot-lit: #d8d4c8;
   --amber-tint: #2a210b;
   --amber-tint-hover: #241d0c;
   --error-tint: #2b1714;
-  --error-text: #f3a698;
   --amber-accent-text: #e9b63b;
   --cyan-accent-text: #7cb5c8;
+  --btn-border: #52524b;
+  --disabled-bg: #232320;
+  --disabled-text: #7d7a72;
+  --error-text: #f3a698;
+  --overlay-bg: rgba(16, 16, 16, 0.78);
+  --shadow-color: #090909;
 
-  /* Geometry & motion */
+  /* Sharp editorial-pixel geometry */
   --radius: 0px;
   --motion-state: 90ms ease-out;
 }
@@ -68,23 +64,92 @@
   --on-surface-variant: #4f4b43;
   --outline: #101010;
   --outline-variant: #9e9788;
-  --btn-border: #101010;
-  --disabled-bg: #e2dbca;
-  --disabled-text: #6e6a60;
-  --dot-base: #c2bba9;
-  --dot-lit: #181818;
-  --shadow-color: #101010;
-  --overlay-bg: rgba(244, 240, 230, 0.82);
 
   --not-found: #e2dbca;
   --on-not-found: #141412;
 
+  --dot-base: #c2bba9;
+  --dot-lit: #181818;
   --amber-tint: #fcf0cc;
   --amber-tint-hover: #f7e4ad;
   --error-tint: #f9dfd9;
-  --error-text: #8c2614;
   --amber-accent-text: #7c5600;
   --cyan-accent-text: #155c72;
+  --btn-border: #101010;
+  --disabled-bg: #e2dbca;
+  --disabled-text: #6e6a60;
+  --error-text: #8c2614;
+  --overlay-bg: rgba(244, 240, 230, 0.82);
+  --shadow-color: #101010;
+}
+
+:root[data-theme="light"] .dither-coral {
+  background-color: #f6ddd7;
+  background-image:
+    radial-gradient(#d45d47 1.5px, transparent 1.5px),
+    radial-gradient(#e69a8b 1.5px, #f6ddd7 1.5px);
+}
+
+:root[data-theme="light"] .dither-amber {
+  background-color: #faecc3;
+  background-image:
+    radial-gradient(#c99212 1.5px, transparent 1.5px),
+    radial-gradient(#e9b63b 1.5px, #faecc3 1.5px);
+}
+
+:root[data-theme="light"] .dither-cyan {
+  background-color: #dcecf1;
+  background-image:
+    radial-gradient(#428499 1.5px, transparent 1.5px),
+    radial-gradient(#7cb5c8 1.5px, #dcecf1 1.5px);
+}
+
+:root[data-theme="light"] .dither-violet {
+  background-color: #e4e1fa;
+  background-image:
+    radial-gradient(#5a4ae3 1.5px, transparent 1.5px),
+    radial-gradient(#9b91ee 1.5px, #e4e1fa 1.5px);
+}
+
+/* Sequential blinking dots for every background loader */
+@keyframes uiDotBlink {
+  0%, 20% {
+    opacity: 0.18;
+  }
+  45%, 75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.18;
+  }
+}
+
+.loading-dots {
+  display: inline-flex;
+  align-items: baseline;
+  margin-left: 1px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.loading-dots span {
+  animation: uiDotBlink 1.2s infinite ease-in-out;
+  opacity: 0.18;
+}
+
+.loading-dots span:nth-child(2) {
+  animation-delay: 0.22s;
+}
+
+.loading-dots span:nth-child(3) {
+  animation-delay: 0.44s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-dots span {
+    animation: none;
+    opacity: 1;
+  }
 }
 
 * {
@@ -98,26 +163,35 @@ html {
   scroll-behavior: smooth;
 }
 
-html,
 body {
-  min-height: 100%;
-  background: var(--surface);
+  background-color: var(--surface);
   color: var(--on-surface);
   font-family: var(--font-body), ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 13px;
   line-height: 20px;
   -webkit-font-smoothing: antialiased;
+  min-height: 100vh;
+  overflow-x: clip;
 }
 
 a {
   color: inherit;
+  text-decoration: none;
 }
 
 button,
 input,
-textarea,
-select {
-  font-family: inherit;
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
 }
 
 code {
@@ -126,23 +200,9 @@ code {
   padding: 1px 5px;
   background: var(--surface-container-high);
   border: 1px solid var(--outline-variant);
+  color: var(--on-surface);
 }
 
-button:focus-visible,
-input:focus-visible,
-textarea:focus-visible,
-select:focus-visible,
-a:focus-visible {
-  outline: 2px solid var(--amber);
-  outline-offset: 2px;
-}
-
-/* Keycap card depth utility */
-.block-card {
-  border-bottom-width: 6px !important;
-}
-
-/* Theme-switched brand mark */
 .brand-logo-dark {
   display: block;
 }
@@ -159,12 +219,17 @@ a:focus-visible {
   display: block;
 }
 
-/* 8x8 dual-radial halftone dither utilities */
+/* Signature 6px bottom-edge block depth */
+.block-card {
+  border-bottom-width: 6px !important;
+}
+
+/* Signature dithered halftone dot strips */
 .dither-coral {
   background-color: #2b1714;
   background-image:
     radial-gradient(#d45d47 1.5px, transparent 1.5px),
-    radial-gradient(#9e3f2e 1.5px, transparent 1.5px);
+    radial-gradient(#9e3f2e 1.5px, #2b1714 1.5px);
   background-size: 8px 8px;
   background-position: 0 0, 4px 4px;
 }
@@ -173,7 +238,7 @@ a:focus-visible {
   background-color: #2a210b;
   background-image:
     radial-gradient(#e9b63b 1.5px, transparent 1.5px),
-    radial-gradient(#b4881f 1.5px, transparent 1.5px);
+    radial-gradient(#b4881f 1.5px, #2a210b 1.5px);
   background-size: 8px 8px;
   background-position: 0 0, 4px 4px;
 }
@@ -182,7 +247,7 @@ a:focus-visible {
   background-color: #162328;
   background-image:
     radial-gradient(#7cb5c8 1.5px, transparent 1.5px),
-    radial-gradient(#4f8394 1.5px, transparent 1.5px);
+    radial-gradient(#4f8394 1.5px, #162328 1.5px);
   background-size: 8px 8px;
   background-position: 0 0, 4px 4px;
 }
@@ -191,78 +256,7 @@ a:focus-visible {
   background-color: #1e1948;
   background-image:
     radial-gradient(#5a4ae3 1.5px, transparent 1.5px),
-    radial-gradient(#3f32ad 1.5px, transparent 1.5px);
+    radial-gradient(#3f32ad 1.5px, #1e1948 1.5px);
   background-size: 8px 8px;
   background-position: 0 0, 4px 4px;
-}
-
-:root[data-theme="light"] .dither-coral {
-  background-color: #f6ddd7;
-  background-image:
-    radial-gradient(#d45d47 1.5px, transparent 1.5px),
-    radial-gradient(#e69a8b 1.5px, transparent 1.5px);
-}
-
-:root[data-theme="light"] .dither-amber {
-  background-color: #faecc3;
-  background-image:
-    radial-gradient(#c99212 1.5px, transparent 1.5px),
-    radial-gradient(#e9b63b 1.5px, transparent 1.5px);
-}
-
-:root[data-theme="light"] .dither-cyan {
-  background-color: #dcecf1;
-  background-image:
-    radial-gradient(#428499 1.5px, transparent 1.5px),
-    radial-gradient(#7cb5c8 1.5px, transparent 1.5px);
-}
-
-:root[data-theme="light"] .dither-violet {
-  background-color: #e4e1fa;
-  background-image:
-    radial-gradient(#5a4ae3 1.5px, transparent 1.5px),
-    radial-gradient(#9b91ee 1.5px, transparent 1.5px);
-}
-
-/* Sequential LoadingDots indicator */
-@keyframes uiDotBlink {
-  0%,
-  20%,
-  100% {
-    opacity: 0.18;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-.loading-dots {
-  display: inline-flex;
-  align-items: baseline;
-  margin-left: 1px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-}
-
-.loading-dots span {
-  animation: uiDotBlink 1.2s infinite ease-in-out;
-}
-
-.loading-dots span:nth-child(2) {
-  animation-delay: 0.22s;
-}
-
-.loading-dots span:nth-child(3) {
-  animation-delay: 0.44s;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
-
-  .loading-dots span {
-    animation: none;
-    opacity: 1;
-  }
 }

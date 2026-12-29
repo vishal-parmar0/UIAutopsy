@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
 import { Kanit, Spline_Sans_Mono } from "next/font/google";
-import type { ReactNode } from "react";
 import "./globals.css";
 
-const displayFont = Kanit({
+const kanit = Kanit({
   subsets: ["latin"],
   weight: ["800"],
   style: ["normal", "italic"],
@@ -11,32 +10,36 @@ const displayFont = Kanit({
   display: "swap",
 });
 
-const bodyFont = Spline_Sans_Mono({
+const splineSansMono = Spline_Sans_Mono({
   subsets: ["latin"],
   weight: ["400", "700"],
-  style: ["normal"],
   variable: "--font-body",
   display: "swap",
 });
 
 export const metadata: Metadata = {
-  title: "UIAutopsy — Live Button Diagnostics Powered by Gemma 4",
+  title: "UIAutopsy — Real-Browser Button Autopsy",
   description:
-    "Audit whether interactive UI controls on a live website actually work using real headless Chromium and Google Gemma 4.",
+    "Open any live app in a real headless browser, click every control, and verify what actually works with screenshots and Gemma 4.",
 };
 
-const THEME_INIT_SCRIPT = `(function(){try{var k="uiautopsy_theme_v1";var t=window.localStorage.getItem(k);document.documentElement.setAttribute("data-theme",t==="light"?"light":"dark");}catch(e){document.documentElement.setAttribute("data-theme","dark");}})();`;
-
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
   return (
     <html
       lang="en"
-      data-theme="dark"
+      className={`${kanit.variable} ${splineSansMono.variable}`}
       suppressHydrationWarning
-      className={`${displayFont.variable} ${bodyFont.variable}`}
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var t=localStorage.getItem("uiautopsy_theme_v1");if(t==="light"||t==="dark"){document.documentElement.setAttribute("data-theme",t);}else{document.documentElement.setAttribute("data-theme","dark");}}catch(e){}})();`,
+          }}
+        />
       </head>
       <body>{children}</body>
     </html>

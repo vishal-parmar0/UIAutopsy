@@ -1,254 +1,269 @@
 "use client";
 
-import type { NodeProps } from "@xyflow/react";
-import { useEffect, useState } from "react";
-import type { ScanJobStatus, SectionType } from "../../lib/types";
-import { LoadingDots } from "../LoadingDots";
+import Link from "next/link";
+import { useRef } from "react";
+import type { Node, NodeProps } from "@xyflow/react";
+import {
+  IconCheckCircle,
+  IconClose,
+  IconInfo,
+  IconRadar,
+  IconShield,
+  IconUpload,
+} from "@/components/Icons";
+import { LoadingDots } from "@/components/LoadingDots";
+import type { PageSection } from "@/lib/types";
 import styles from "./workspace.module.css";
 
-export interface TargetNodeData extends Record<string, unknown> {
-  targetUrl: string;
-  urlError: string | null;
-  permissionConfirmed: boolean;
-  onUrlChange: (url: string) => void;
-  onPermissionChange: (checked: boolean) => void;
-  hasAuth: boolean;
-  onOpenAccess: () => void;
-}
-
-export interface DesignNodeData extends Record<string, unknown> {
-  files: File[];
+export interface SetupTargetData extends Record<string, unknown> {
+  url: string;
   requirements: string;
-  uploadError: string | null;
-  onAddFiles: (files: FileList | null) => void;
-  onRemoveFile: (index: number) => void;
-  onRequirementsChange: (value: string) => void;
-}
-
-export interface ScanNodeData extends Record<string, unknown> {
-  section: SectionType;
+  section: PageSection;
   batchOffset: number;
-  isScanning: boolean;
-  canScan: boolean;
-  scanJob: ScanJobStatus | null;
-  wakingServer: boolean;
-  onSectionChange: (s: SectionType) => void;
-  onOffsetChange: (n: number) => void;
-  onStartScan: () => void;
+  onUrlChange: (v: string) => void;
+  onRequirementsChange: (v: string) => void;
+  onSectionChange: (v: PageSection) => void;
+  onBatchOffsetChange: (v: number) => void;
 }
 
-export function TargetSetupCard({ data }: { data: TargetNodeData }) {
+export function SetupTargetNode({ data }: NodeProps<Node<SetupTargetData>>) {
   return (
-    <div className={styles.setupNode}>
-      <div className={styles.nodeHeadCoral}>
-        <span>01 · Target</span>
-        <span style={{ fontSize: 10 }}>Drag</span>
+    <div className={styles.miniSetupCard}>
+      <div className={`${styles.miniCardHead} setup-drag-handle`}>
+        <span className={styles.miniCardNum}>01</span>
+        <span className={styles.miniCardTitle}>TARGET & SCOPE</span>
       </div>
-      <div className={`${styles.nodeBody} nodrag`}>
-        <label className={styles.field}>
-          <span className={styles.fieldLabel}>Website URL (HTTP / HTTPS)</span>
+      <div className={`${styles.miniCardBody} nodrag nowheel`}>
+        <label className={styles.miniField}>
+          <span>App URL</span>
           <input
-            className={styles.input}
             type="url"
-            placeholder="https://example.com"
-            value={data.targetUrl}
+            className={styles.miniInput}
+            value={data.url}
             onChange={(e) => data.onUrlChange(e.target.value)}
+            placeholder="https://your-app.vercel.app"
           />
         </label>
-        {data.urlError && <div className={styles.errBox}>{data.urlError}</div>}
-
-        {data.targetUrl && (
-          <button
-            type="button"
-            className={`${styles.btn} ${styles.btnSmall}`}
-            onClick={() => data.onUrlChange("")}
-          >
-            Clear URL
-          </button>
-        )}
-
-        <label className={styles.row} style={{ cursor: "pointer", fontSize: 11 }}>
-          <input
-            type="checkbox"
-            checked={data.permissionConfirmed}
-            onChange={(e) => data.onPermissionChange(e.target.checked)}
+        <div className={styles.miniRow2}>
+          <label className={styles.miniField}>
+            <span>Page section</span>
+            <select
+              className={styles.miniSelect}
+              value={data.section}
+              onChange={(e) => data.onSectionChange(e.target.value as PageSection)}
+              aria-label="Page section to scan"
+            >
+              <option value="full">Full page</option>
+              <option value="top">Top (0–33%)</option>
+              <option value="middle">Middle (33–67%)</option>
+              <option value="bottom">Bottom (67–100%)</option>
+            </select>
+          </label>
+          <label className={styles.miniField}>
+            <span>Control batch</span>
+            <select
+              className={styles.miniSelect}
+              value={data.batchOffset}
+              onChange={(e) => data.onBatchOffsetChange(Number(e.target.value))}
+              aria-label="Control batch range"
+            >
+              <option value={0}>1–30</option>
+              <option value={30}>31–60</option>
+              <option value={60}>61–90</option>
+              <option value={90}>91–120</option>
+            </select>
+          </label>
+        </div>
+        <label className={styles.miniField}>
+          <span>Requirements ({data.requirements.length}/2000)</span>
+          <textarea
+            className={styles.miniTextarea}
+            maxLength={2000}
+            value={data.requirements}
+            onChange={(e) => data.onRequirementsChange(e.target.value)}
+            placeholder="Optional: what should buttons do?"
           />
-          <span>I have permission to audit this website</span>
         </label>
-
-        <button
-          type="button"
-          className={`${styles.btn} ${styles.btnSmall} ${data.hasAuth ? styles.btnCyan : styles.btnAmber}`}
-          onClick={data.onOpenAccess}
-        >
-          {data.hasAuth ? "Credentials loaded (RAM)" : "Set Access Code / Gemma Key"}
-        </button>
       </div>
     </div>
   );
 }
 
-export function DesignSetupCard({ data }: { data: DesignNodeData }) {
-  const [previews, setPreviews] = useState<string[]>([]);
+export interface SetupDesignData extends Record<string, unknown> {
+  designFiles: File[];
+  designPreviews: string[];
+  onAddFiles: (files: FileList | null) => void;
+  onRemoveFile: (index: number) => void;
+}
 
-  useEffect(() => {
-    const urls = data.files.map((f) => URL.createObjectURL(f));
-    setPreviews(urls);
-    return () => {
-      urls.forEach((u) => URL.revokeObjectURL(u));
-    };
-  }, [data.files]);
-
-  const totalMb = (data.files.reduce((sum, f) => sum + f.size, 0) / (1024 * 1024)).toFixed(2);
-
+export function SetupDesignNode({ data }: NodeProps<Node<SetupDesignData>>) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const count = data.designFiles.length;
   return (
-    <div className={styles.setupNode}>
-      <div className={styles.nodeHeadAmber}>
-        <span>02 · Design</span>
-        <span style={{ fontSize: 10 }}>1–5 PNG/JPG</span>
+    <div className={styles.miniSetupCard}>
+      <div className={`${styles.miniCardHead} setup-drag-handle`}>
+        <span className={`${styles.miniCardNum} ${styles.miniCardNumCyan}`}>02</span>
+        <span className={styles.miniCardTitle}>DESIGN SCREENS</span>
+        {count > 0 && (
+          <span className={styles.loadedBadge}>
+            <IconCheckCircle size={11} />
+            {count}/5
+          </span>
+        )}
       </div>
-      <div className={`${styles.nodeBody} nodrag`}>
-        <label className={styles.field}>
-          <span className={styles.fieldLabel}>Reference Screenshots</span>
+      <div className={`${styles.miniCardBody} nodrag nowheel`}>
+        <div
+          className={`${styles.miniDrop} dither-cyan`}
+          role="button"
+          tabIndex={0}
+          onClick={() => inputRef.current?.click()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              inputRef.current?.click();
+            }
+          }}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            data.onAddFiles(e.dataTransfer.files);
+          }}
+        >
           <input
-            className={styles.input}
+            ref={inputRef}
             type="file"
-            accept="image/png,image/jpeg"
             multiple
+            accept="image/png,image/jpeg"
+            style={{ display: "none" }}
             onChange={(e) => {
               data.onAddFiles(e.target.files);
               e.target.value = "";
             }}
           />
-        </label>
-        <p className={styles.hint}>
-          {data.files.length}/5 images · {totalMb} / 15.00 MB max (5 MB each)
-        </p>
-        {data.uploadError && <div className={styles.errBox}>{data.uploadError}</div>}
-
-        {previews.length > 0 && (
-          <div className={styles.previewGrid}>
-            {previews.map((src, idx) => (
-              <div key={`${data.files[idx]?.name ?? idx}-${idx}`} className={styles.previewTile}>
-                <img
-                  src={src}
-                  alt={data.files[idx]?.name ?? `Design ${idx + 1}`}
-                  className={styles.previewImg}
-                />
-                <button
-                  type="button"
-                  className={styles.previewRemove}
-                  onClick={() => data.onRemoveFile(idx)}
-                  aria-label={`Remove ${data.files[idx]?.name ?? "image"}`}
-                >
-                  ×
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <label className={styles.field}>
-          <span className={styles.fieldLabel}>Requirements (optional, ≤ 2000)</span>
-          <textarea
-            className={styles.textarea}
-            maxLength={2000}
-            placeholder="Describe expected interactions or key flows..."
-            value={data.requirements}
-            onChange={(e) => data.onRequirementsChange(e.target.value)}
-          />
-        </label>
+          {count > 0 ? (
+            <div className={styles.thumbStrip} onClick={(e) => e.stopPropagation()}>
+              {data.designFiles.map((file, idx) => (
+                <div key={`${file.name}-${idx}`} className={styles.thumbChip}>
+                  <img
+                    src={data.designPreviews[idx]}
+                    alt={`Design section ${idx + 1}: ${file.name}`}
+                    className={styles.thumbChipImg}
+                  />
+                  <span className={styles.thumbChipLabel}>S{idx + 1}</span>
+                  <button
+                    type="button"
+                    className={styles.thumbChipDel}
+                    aria-label={`Remove ${file.name}`}
+                    onClick={() => data.onRemoveFile(idx)}
+                  >
+                    <IconClose size={10} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className={styles.miniDropInner}>
+              <IconUpload size={20} />
+              <strong>Drop 1–5 PNG / JPEG</strong>
+              <span>Section shots or full page · max 5 MB each</span>
+            </div>
+          )}
+        </div>
+        <button
+          type="button"
+          className={styles.miniGhostBtn}
+          disabled={count >= 5}
+          onClick={() => inputRef.current?.click()}
+        >
+          <IconUpload size={13} />
+          {count === 0 ? "Choose images (up to 5)" : count >= 5 ? "Max 5 images loaded" : `Add section (${count}/5)`}
+        </button>
       </div>
     </div>
   );
 }
 
-export function ScanSetupCard({ data }: { data: ScanNodeData }) {
+export interface SetupScanData extends Record<string, unknown> {
+  permissionChecked: boolean;
+  loading: boolean;
+  gemmaModel: string;
+  browserReady: boolean;
+  errorMsg: string | null;
+  showSampleLink?: boolean;
+  onPermissionChange: (v: boolean) => void;
+  onScan: () => void;
+}
+
+export function SetupScanNode({ data }: NodeProps<Node<SetupScanData>>) {
   return (
-    <div className={styles.setupNode}>
-      <div className={styles.nodeHeadCyan}>
-        <span>03 · Scan</span>
-        <span style={{ fontSize: 10 }}>Chromium</span>
+    <div className={styles.miniSetupCard}>
+      <div className={`${styles.miniCardHead} setup-drag-handle`}>
+        <span className={`${styles.miniCardNum} ${styles.miniCardNumViolet}`}>03</span>
+        <span className={styles.miniCardTitle}>PERMISSION & SCAN</span>
       </div>
-      <div className={`${styles.nodeBody} nodrag`}>
-        <div className={styles.row}>
-          <label className={styles.field} style={{ flex: 1 }}>
-            <span className={styles.fieldLabel}>Section</span>
-            <select
-              className={styles.select}
-              value={data.section}
-              onChange={(e) => data.onSectionChange(e.target.value as SectionType)}
-            >
-              <option value="full">Full page</option>
-              <option value="top">Top third</option>
-              <option value="middle">Middle third</option>
-              <option value="bottom">Bottom third</option>
-            </select>
-          </label>
-          <label className={styles.field} style={{ width: 92 }}>
-            <span className={styles.fieldLabel}>Offset</span>
-            <input
-              className={styles.input}
-              type="number"
-              min={0}
-              value={data.batchOffset}
-              onChange={(e) => data.onOffsetChange(Math.max(0, Number(e.target.value) || 0))}
-            />
-          </label>
+      <div className={`${styles.miniCardBody} nodrag nowheel`}>
+        <div className={styles.miniStatusRow}>
+          <span className={styles.miniMetaTag}>
+            <IconShield size={12} />
+            {data.browserReady ? (
+              "Chromium ready"
+            ) : (
+              <>
+                Connecting
+                <LoadingDots />
+              </>
+            )}
+          </span>
+          <span className={styles.miniMetaTag}>{data.gemmaModel}</span>
         </div>
 
-        <button
-          type="button"
-          className={`${styles.btn} ${styles.btnAmber}`}
-          disabled={!data.canScan || data.isScanning}
-          onClick={data.onStartScan}
-        >
-          {data.isScanning ? (
-            <>
-              Scanning <LoadingDots />
-            </>
-          ) : (
-            "Start scan ↗"
-          )}
-        </button>
+        <label className={styles.miniPerm}>
+          <input
+            type="checkbox"
+            className={styles.cardCheckbox}
+            checked={data.permissionChecked}
+            onChange={(e) => data.onPermissionChange(e.target.checked)}
+          />
+          <span>I own this app or have permission to test it.</span>
+        </label>
 
-        {data.wakingServer && (
-          <div className={styles.warnBox}>Backend is waking up — please wait a moment...</div>
-        )}
+        <div className={styles.miniNotice}>
+          <IconInfo size={13} />
+          <span>No personal data. Deleted after 1 hour.</span>
+        </div>
 
-        {data.scanJob && (
-          <div className={styles.field}>
-            <div className={styles.rowBetween}>
-              <span className={styles.fieldLabel}>{data.scanJob.state}</span>
-              <span className={styles.hint}>{data.scanJob.progress}%</span>
-            </div>
-            <div className={styles.progressTrack}>
-              <div
-                className={styles.progressFill}
-                style={{ width: `${data.scanJob.progress}%` }}
-              />
-            </div>
-            <p className={styles.hint}>{data.scanJob.stage}</p>
-            {data.scanJob.waiting_for_gemma && (
-              <p className={styles.hint}>
-                Waiting for Gemma 4 <LoadingDots />
-              </p>
+        {data.errorMsg && (
+          <div className={styles.miniError} role="alert" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <span>{data.errorMsg}</span>
+            {data.showSampleLink && (
+              <Link href="/sample" className={styles.sampleInlineLink}>
+                View sample report →
+              </Link>
             )}
           </div>
         )}
+
+        <button
+          type="button"
+          className={styles.scanPrimaryBtn}
+          disabled={data.loading}
+          onClick={data.onScan}
+        >
+          <IconRadar size={15} />
+          {data.loading ? (
+            <>
+              Scanning
+              <LoadingDots />
+            </>
+          ) : (
+            "Scan page"
+          )}
+        </button>
+
+        <Link href="/sample" className={styles.sampleCardLink}>
+          View sample report (no key needed) →
+        </Link>
       </div>
     </div>
   );
-}
-
-export function TargetNode({ data }: NodeProps) {
-  return <TargetSetupCard data={data as TargetNodeData} />;
-}
-
-export function DesignNode({ data }: NodeProps) {
-  return <DesignSetupCard data={data as DesignNodeData} />;
-}
-
-export function ScanNode({ data }: NodeProps) {
-  return <ScanSetupCard data={data as ScanNodeData} />;
 }

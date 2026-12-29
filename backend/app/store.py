@@ -1,32 +1,40 @@
-"""Ephemeral in-memory run store with temp-disk file helpers, TTL sweep, and slot guard."""
-
 from __future__ import annotations
 
-import re
 import secrets
 import shutil
 import threading
 import time
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from app.config import RUN_TTL_SECONDS
-from app.models import Audit, ScanJobStatus, ScanResponse
+from app.config import RUN_TTL_SECONDS, TEMP_DIR
+from app.models import Audit, Control, Plan, ScanJobStatus
 from app.security import is_safe_image_name
-
-_HEX_RUN_ID_RE = re.compile(r"^[a-f0-9]{16,64}$")
-_ALLOWED_EXTS: frozenset[str] = frozenset({"png", "jpg", "jpeg", "webp"})
 
 
 @dataclass
 class ScanRecord:
-    """Metadata-only scan record; raw screenshot bytes are not retained in RAM."""
-
-    scan: ScanResponse
-    owner_hash: str
-    requirements: str = ""
-    design_image_names: tuple[str, ...] = ()
+    scan_id: str
+    url: str
+    page_title: str
+    screenshot_bytes: bytes | None
+    screenshot_image: str | None
+    design_image_bytes: bytes
+    requirements: str
+    viewport_width: int
+    viewport_height: int
+    controls: list[Control]
+    omitted_controls: int
+    plans: list[Plan]
+    missing: list[str]
+    gemma_available: bool
+    warning: str | None
+    controls_note: str | None
+    owner_hash: str = ""
+    design_images_bytes: list[bytes] = field(default_factory=list)
+    slice_images: list[dict] = field(default_factory=list)
+    section: str = "full"
+    batch_offset: int = 0
     created_at: float = field(default_factory=time.time)
 
 
@@ -34,195 +42,170 @@ class ScanRecord:
 class AuditRecord:
     audit: Audit
     scan_id: str
-    owner_hash: str
+    owner_hash: str = ""
     created_at: float = field(default_factory=time.time)
 
 
-@dataclass
-class _ScanJobEntry:
-    status: ScanJobStatus
-    owner_hash: str
-    created_at: float
-
-
 class MemoryStore:
-    """Thread-safe ephemeral store scoped to one FastAPI worker process."""
+    """In-memory run state + temp-disk screenshots with 1-hour TTL."""
 
-    def __init__(
-        self,
-        *,
-        base_dir: str | Path | None = None,
-        ttl_seconds: int = RUN_TTL_SECONDS,
-        clock: Callable[[], float] | None = None,
-    ) -> None:
-        self.owner_secret: bytes = secrets.token_bytes(32)
+    def __init__(self, base_dir: Path = TEMP_DIR, ttl_seconds: int = RUN_TTL_SECONDS) -> None:
+        self.base_dir = base_dir
         self.ttl_seconds = ttl_seconds
-        self._clock = clock if clock is not None else time.time
-        parent = Path(base_dir) if base_dir is not None else Path("/tmp")
-        self.base_dir = (parent / "uiautopsy").resolve()
+        self.base_dir.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
+        self.owner_secret: bytes = secrets.token_bytes(32)
         self._scans: dict[str, ScanRecord] = {}
-        self._scan_jobs: dict[str, _ScanJobEntry] = {}
+        self._scan_jobs: dict[str, tuple[ScanJobStatus, str, float]] = {}
         self._audits: dict[str, AuditRecord] = {}
-        self._active_slot_id: str | None = None
+        self._audit_lock = threading.Lock()
+        self._active_audit_id: str | None = None
 
-    def new_run_id(self) -> str:
+    def new_id(self) -> str:
         return secrets.token_hex(16)
 
-    @property
-    def active_slot_id(self) -> str | None:
-        with self._lock:
-            return self._active_slot_id
+    def _run_dir(self, run_id: str) -> Path:
+        safe_id = secrets.token_hex(0) + "".join(c for c in run_id if c in "0123456789abcdef")
+        path = (self.base_dir / safe_id).resolve()
+        if self.base_dir.resolve() not in path.parents:
+            raise ValueError("Invalid run directory.")
+        path.mkdir(parents=True, exist_ok=True)
+        return path
 
-    def is_busy(self) -> bool:
-        with self._lock:
-            return self._active_slot_id is not None
-
-    def try_acquire_slot(self, job_id: str) -> bool:
-        """Acquire the single shared concurrency slot across scans, audits, and retests."""
-        if not job_id:
-            raise ValueError("job_id must be non-empty.")
-        with self._lock:
-            if self._active_slot_id is not None:
-                return False
-            self._active_slot_id = job_id
-            return True
-
-    def release_slot(self, job_id: str) -> None:
-        """Release the shared slot only if held by job_id."""
-        with self._lock:
-            if self._active_slot_id == job_id:
-                self._active_slot_id = None
-
-    def save_scan(
-        self,
-        scan: ScanResponse,
-        owner_hash: str,
-        *,
-        requirements: str = "",
-        design_image_names: tuple[str, ...] = (),
-    ) -> None:
-        with self._lock:
-            self._cleanup_expired_locked()
-            self._scans[scan.scan_id] = ScanRecord(
-                scan=scan,
-                owner_hash=owner_hash,
-                requirements=requirements,
-                design_image_names=design_image_names,
-                created_at=self._clock(),
-            )
-
-    def get_scan_record(self, scan_id: str) -> ScanRecord | None:
-        with self._lock:
-            self._cleanup_expired_locked()
-            return self._scans.get(scan_id)
-
-    def save_scan_job(self, status: ScanJobStatus, owner_hash: str) -> None:
-        with self._lock:
-            self._cleanup_expired_locked()
-            self._scan_jobs[status.scan_id] = _ScanJobEntry(
-                status=status,
-                owner_hash=owner_hash,
-                created_at=self._clock(),
-            )
-
-    def get_scan_job_with_owner(self, scan_id: str) -> tuple[ScanJobStatus, str] | None:
-        with self._lock:
-            self._cleanup_expired_locked()
-            entry = self._scan_jobs.get(scan_id)
-            return (entry.status, entry.owner_hash) if entry is not None else None
-
-    def save_audit(self, audit: Audit, scan_id: str, owner_hash: str) -> None:
-        with self._lock:
-            self._cleanup_expired_locked()
-            self._audits[audit.id] = AuditRecord(
-                audit=audit,
-                scan_id=scan_id,
-                owner_hash=owner_hash,
-                created_at=self._clock(),
-            )
-
-    def get_audit_record(self, audit_id: str) -> AuditRecord | None:
-        with self._lock:
-            self._cleanup_expired_locked()
-            return self._audits.get(audit_id)
-
-    def get_run_owner(self, run_id: str) -> str | None:
-        with self._lock:
-            self._cleanup_expired_locked()
-            if run_id in self._audits:
-                return self._audits[run_id].owner_hash
-            if run_id in self._scans:
-                return self._scans[run_id].owner_hash
-            if run_id in self._scan_jobs:
-                return self._scan_jobs[run_id].owner_hash
-            return None
-
-    def _run_dir(self, run_id: str) -> Path | None:
-        if not _HEX_RUN_ID_RE.fullmatch(run_id):
-            return None
-        candidate = (self.base_dir / run_id).resolve()
-        if candidate.parent != self.base_dir:
-            return None
-        return candidate
-
-    def save_run_file(self, run_id: str, data: bytes, ext: str = "png") -> str:
-        """Persist bytes under <tmpdir>/uiautopsy/<run_id>/<hex>.<ext> safely."""
-        normalized_ext = ext.lower().lstrip(".")
-        if normalized_ext not in _ALLOWED_EXTS:
-            raise ValueError(f"Unsupported image extension: {ext!r}")
-        run_dir = self._run_dir(run_id)
-        if run_dir is None:
-            raise ValueError("Invalid run_id format.")
-        run_dir.mkdir(parents=True, exist_ok=True)
-        filename = f"{secrets.token_hex(16)}.{normalized_ext}"
-        target = (run_dir / filename).resolve()
-        if target.parent != run_dir:
-            raise ValueError("Resolved file path escapes run directory.")
+    def save_image(self, run_id: str, data: bytes, ext: str = "png") -> str:
+        clean_ext = ext.lower().lstrip(".")
+        if clean_ext not in {"png", "jpg", "jpeg", "webp"}:
+            clean_ext = "png"
+        filename = f"{secrets.token_hex(16)}.{clean_ext}"
+        target = self._run_dir(run_id) / filename
         target.write_bytes(data)
         return filename
 
-    def get_run_file_path(self, run_id: str, name: str) -> Path | None:
-        """Return a safe resolved file path or None if invalid/missing."""
-        if not is_safe_image_name(name):
+    def get_image_path(self, run_id: str, filename: str) -> Path | None:
+        if not is_safe_image_name(filename):
             return None
-        run_dir = self._run_dir(run_id)
-        if run_dir is None:
+        if not all(c in "0123456789abcdef" for c in run_id) or len(run_id) < 16:
             return None
-        candidate = (run_dir / name).resolve()
-        if candidate.parent != run_dir or not candidate.is_file():
+        base = (self.base_dir / run_id).resolve()
+        target = (base / filename).resolve()
+        if base not in target.parents or not target.is_file():
             return None
-        return candidate
+        return target
+
+    def save_scan(self, record: ScanRecord) -> None:
+        self.cleanup_expired()
+        with self._lock:
+            self._scans[record.scan_id] = record
+
+    def get_scan(self, scan_id: str) -> ScanRecord | None:
+        self.cleanup_expired()
+        with self._lock:
+            return self._scans.get(scan_id)
+
+    def save_scan_job(self, status: ScanJobStatus, owner_hash: str = "") -> None:
+        self.cleanup_expired()
+        with self._lock:
+            self._scan_jobs[status.scan_id] = (status.model_copy(deep=True), owner_hash, time.time())
+
+    def get_scan_job(self, scan_id: str) -> ScanJobStatus | None:
+        self.cleanup_expired()
+        with self._lock:
+            item = self._scan_jobs.get(scan_id)
+            return item[0].model_copy(deep=True) if item else None
+
+    def get_scan_job_with_owner(self, scan_id: str) -> tuple[ScanJobStatus, str] | None:
+        self.cleanup_expired()
+        with self._lock:
+            item = self._scan_jobs.get(scan_id)
+            return (item[0].model_copy(deep=True), item[1]) if item else None
+
+    def update_scan_job(self, scan_id: str, updater) -> ScanJobStatus | None:
+        with self._lock:
+            item = self._scan_jobs.get(scan_id)
+            if item is None:
+                return None
+            status, owner_hash, created_at = item
+            updater(status)
+            self._scan_jobs[scan_id] = (status, owner_hash, created_at)
+            return status.model_copy(deep=True)
+
+    def try_acquire_audit_slot(self, audit_id: str) -> bool:
+        with self._audit_lock:
+            if self._active_audit_id is not None:
+                return False
+            self._active_audit_id = audit_id
+            return True
+
+    def release_audit_slot(self, audit_id: str) -> None:
+        with self._audit_lock:
+            if self._active_audit_id == audit_id:
+                self._active_audit_id = None
+
+    def get_active_audit_id(self) -> str | None:
+        with self._audit_lock:
+            return self._active_audit_id
+
+    def save_audit(self, record: AuditRecord) -> None:
+        with self._lock:
+            self._audits[record.audit.id] = record
+
+    def get_audit(self, audit_id: str) -> Audit | None:
+        self.cleanup_expired()
+        with self._lock:
+            rec = self._audits.get(audit_id)
+            return rec.audit.model_copy(deep=True) if rec else None
+
+    def get_audit_record(self, audit_id: str) -> AuditRecord | None:
+        self.cleanup_expired()
+        with self._lock:
+            rec = self._audits.get(audit_id)
+            if rec is None:
+                return None
+            return AuditRecord(
+                audit=rec.audit.model_copy(deep=True),
+                scan_id=rec.scan_id,
+                owner_hash=rec.owner_hash,
+                created_at=rec.created_at,
+            )
+
+    def get_run_owner_hash(self, run_id: str) -> str | None:
+        with self._lock:
+            srec = self._scans.get(run_id)
+            if srec is not None:
+                return srec.owner_hash
+            arec = self._audits.get(run_id)
+            if arec is not None:
+                return arec.owner_hash
+            return None
+
+    def update_audit(self, audit_id: str, updater) -> Audit | None:
+        with self._lock:
+            rec = self._audits.get(audit_id)
+            if rec is None:
+                return None
+            updater(rec.audit)
+            return rec.audit.model_copy(deep=True)
+
+    def cleanup_expired(self) -> None:
+        cutoff = time.time() - self.ttl_seconds
+        expired_ids: list[str] = []
+        with self._lock:
+            for sid, srec in list(self._scans.items()):
+                if srec.created_at < cutoff:
+                    expired_ids.append(sid)
+                    self._scans.pop(sid, None)
+            for jid, (_st, _oh, created_at) in list(self._scan_jobs.items()):
+                if created_at < cutoff:
+                    self._scan_jobs.pop(jid, None)
+            for aid, arec in list(self._audits.items()):
+                if arec.created_at < cutoff and aid != self._active_audit_id:
+                    expired_ids.append(aid)
+                    self._audits.pop(aid, None)
+        for rid in expired_ids:
+            self.delete_run_files(rid)
 
     def delete_run_files(self, run_id: str) -> None:
-        run_dir = self._run_dir(run_id)
-        if run_dir is not None and run_dir.exists():
-            shutil.rmtree(run_dir, ignore_errors=True)
-
-    def cleanup_expired(self) -> int:
-        with self._lock:
-            return self._cleanup_expired_locked()
-
-    def _cleanup_expired_locked(self) -> int:
-        cutoff = self._clock() - self.ttl_seconds
-        active = self._active_slot_id
-        removed = 0
-
-        for run_id, rec in list(self._scans.items()):
-            if rec.created_at <= cutoff and run_id != active:
-                del self._scans[run_id]
-                self.delete_run_files(run_id)
-                removed += 1
-
-        for run_id, entry in list(self._scan_jobs.items()):
-            if entry.created_at <= cutoff and run_id != active:
-                del self._scan_jobs[run_id]
-                removed += 1
-
-        for run_id, rec in list(self._audits.items()):
-            if rec.created_at <= cutoff and run_id != active:
-                del self._audits[run_id]
-                self.delete_run_files(run_id)
-                removed += 1
-
-        return removed
+        if all(c in "0123456789abcdef" for c in run_id) and len(run_id) >= 16:
+            path = (self.base_dir / run_id).resolve()
+            if self.base_dir.resolve() in path.parents and path.exists():
+                shutil.rmtree(path, ignore_errors=True)

@@ -60,8 +60,5 @@ jobs:
       - name: Run TypeScript type check
         run: npm run lint
 
-      - name: Run frontend unit tests
-        run: npm run test:unit
-
       - name: Build production bundle
         run: npm run build

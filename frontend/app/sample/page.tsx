@@ -14,406 +14,311 @@ import {
   IconVisibilityOff,
 } from "@/components/Icons";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { buildFixPrompt } from "@/lib/ReportExport";
-import rawReport from "@/lib/sampleReport.json";
+import sampleData from "@/lib/sampleReport.json";
+import type { Audit, ResultStatus } from "@/lib/types";
 import styles from "./sample.module.css";
 
-type VerdictStatus = "works" | "broken" | "unclear" | "missing";
-type FilterKey = "all" | VerdictStatus;
+type FilterKey = "all" | ResultStatus;
 
-interface SampleResult {
-  controlId: number;
-  name: string;
-  role: string;
-  status: VerdictStatus;
-  decidedBy: "ai" | "code";
-  tries: number;
-  reason: string;
-  beforeImage: string;
-  afterImage: string;
-  diffs: string[];
+const audit = sampleData.audit as Audit;
+
+function buildFixPrompt(): string {
+  const broken = audit.results.filter((r) => r.status === "broken");
+  const lines = [
+    `I audited ${audit.url} with UIAutopsy (saved sample report).`,
+    `${audit.totals.works} of ${audit.totals.tested} tested controls passed. Please fix these ${broken.length} broken controls:`,
+    "",
+  ];
+  broken.forEach((r, i) => {
+    lines.push(`${i + 1}. #${r.control_id} "${r.control_name || "Control"}" (${r.control_role || "control"})`);
+    lines.push(`   - Decided by: ${r.decided_by === "code" ? "Code" : "AI judgement"}`);
+    lines.push(`   - Reason: ${r.reason}`);
+    if (r.expected_change) lines.push(`   - Expected: ${r.expected_change}`);
+  });
+  return lines.join("\n");
 }
 
-interface SampleReport {
-  capturedAt: string;
-  auditId: string;
-  appTitle: string;
-  targetUrl: string;
-  sourceNote: string;
-  snapshotImage: string;
-  totals: {
-    found: number;
-    tested: number;
-    works: number;
-    broken: number;
-    unclear: number;
-    missing: number;
-  };
-  results: SampleResult[];
-}
-
-const report = rawReport as SampleReport;
-
-function StatusBadge({ status }: { status: VerdictStatus }) {
+function StatusBadge({ status }: { status: ResultStatus }) {
   if (status === "works") {
     return (
-      <span className={`${styles.statusBadge} ${styles.badgeWorks}`}>
-        <IconCheckCircle size={13} />
+      <span className={`${styles.statusPill} ${styles.pillWorks}`}>
+        <IconCheckCircle size={12} />
         Works
       </span>
     );
   }
   if (status === "broken") {
     return (
-      <span className={`${styles.statusBadge} ${styles.badgeBroken}`}>
-        <IconCancel size={13} />
+      <span className={`${styles.statusPill} ${styles.pillBroken}`}>
+        <IconCancel size={12} />
         Broken
       </span>
     );
   }
-  if (status === "unclear") {
+  if (status === "missing") {
     return (
-      <span className={`${styles.statusBadge} ${styles.badgeUnclear}`}>
-        <IconHelp size={13} />
-        Unclear
+      <span className={`${styles.statusPill} ${styles.pillUnclear}`}>
+        <IconVisibilityOff size={12} />
+        Not found
       </span>
     );
   }
   return (
-    <span className={`${styles.statusBadge} ${styles.badgeMissing}`}>
-      <IconVisibilityOff size={13} />
-      Not found
+    <span className={`${styles.statusPill} ${styles.pillUnclear}`}>
+      <IconHelp size={12} />
+      Unclear
     </span>
   );
 }
 
 export default function SampleReportPage() {
   const [filter, setFilter] = useState<FilterKey>("all");
+  const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null);
 
   useEffect(() => {
-    if (!lightbox) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setLightbox(null);
-      }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLightboxSrc(null);
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [lightbox]);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
-  const filteredResults = useMemo(() => {
-    if (filter === "all") return report.results;
-    return report.results.filter((item) => item.status === filter);
+  const filtered = useMemo(() => {
+    if (filter === "all") return audit.results;
+    return audit.results.filter((r) => r.status === filter);
   }, [filter]);
 
-  const filterCounts = useMemo(
-    () => ({
-      all: report.results.length,
-      works: report.totals.works,
-      broken: report.totals.broken,
-      unclear: report.totals.unclear,
-      missing: report.totals.missing,
-    }),
-    []
-  );
-
   const handleCopyPrompt = async () => {
-    const broken = report.results.filter((r) => r.status === "broken");
-    const promptText = buildFixPrompt({
-      title: `${broken.length} broken controls found in ${report.appTitle}`,
-      targetUrl: report.targetUrl,
-      summary: `${report.totals.works} of ${report.totals.tested} tested controls passed (${report.totals.found} found).`,
-      issues: broken.map((item) => ({
-        controlId: item.controlId,
-        name: item.name,
-        role: item.role,
-        status: item.status,
-        reason: item.reason,
-        evidence: item.diffs,
-      })),
-    });
     try {
-      await navigator.clipboard.writeText(promptText);
+      await navigator.clipboard.writeText(buildFixPrompt());
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      setTimeout(() => setCopied(false), 2000);
     } catch {
-      const textarea = document.createElement("textarea");
-      textarea.value = promptText;
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand("copy");
-      document.body.removeChild(textarea);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      // Ignore clipboard failures in restricted browsers
     }
   };
 
   return (
     <div className={styles.page}>
       <header className={styles.topBar}>
-        <div className={styles.brandGroup}>
-          <Link href="/" className={styles.brandLink}>
-            <BrandMark size={22} />
+        <div className={styles.topLeft}>
+          <Link href="/" className={styles.brandBtn} aria-label="UIAutopsy home">
+            <BrandMark variant="dark" size={22} />
             <span>UIAUTOPSY</span>
           </Link>
           <span className={styles.sampleStamp}>Sample report</span>
         </div>
 
-        <div className={styles.topActions}>
-          <ThemeToggle className={styles.btn} compact />
-          <Link href="/" className={styles.btn} aria-label="Home">
-            <IconHome size={14} />
+        <div className={styles.topRight}>
+          <ThemeToggle className={styles.btn} />
+          <Link href="/" className={styles.btn} aria-label="Back to home">
+            <IconHome size={13} />
             <span className={styles.btnLabel}>Home</span>
           </Link>
-          <Link href="/audit" prefetch={false} className={`${styles.btn} ${styles.btnAmber}`}>
-            <span className={styles.runLabelFull}>Run your own audit ↗</span>
-            <span className={styles.runLabelShort}>Audit ↗</span>
+          <Link href="/audit" className={`${styles.btn} ${styles.btnPrimary}`}>
+            <span>Run your own audit ↗</span>
           </Link>
         </div>
       </header>
 
       <main className={styles.main}>
-        <div className={styles.noticeBanner} role="status">
-          <span className={styles.noticeIcon}>
+        <section className={styles.noticeBanner} role="note">
+          <div className={styles.noticeLeft}>
             <IconInfo size={16} />
-          </span>
-          <p>{report.sourceNote}</p>
-        </div>
+            <span>
+              <strong>Sample report</strong> — saved from a real UIAutopsy run against the TaskBoard broken demo (
+              <code>/demo/broken</code>) on {sampleData.capturedAt}. This page makes <strong>no API calls</strong> and needs no access code or key.
+            </span>
+          </div>
+          <span className={styles.metaTag}>Offline · Read-only proof</span>
+        </section>
 
         <section className={styles.heroRow}>
           <div className={styles.summaryCard}>
             <div>
-              <p className={styles.eyebrow}>OFFLINE AUDIT SNAPSHOT</p>
-              <h1 className={styles.headline}>
-                {report.totals.works} of {report.totals.tested} tested controls passed
+              <div className={styles.kicker}>Saved Real Audit · {sampleData.capturedAt}</div>
+              <h1 className={styles.title}>
+                {audit.totals.works} of {audit.totals.tested} tested controls passed
               </h1>
+              <p className={styles.sub}>
+                Target: <code>{audit.url}</code>. Four controls were flagged <strong>Broken</strong> by code after producing zero observable change twice; two controls (<strong>About</strong> and <strong>Delete Review design mockup</strong>) were judged <strong>Works</strong> by Gemma 4 using before/after screenshots and measured DOM diffs.
+              </p>
             </div>
-            <p className={styles.targetLine}>Target: {report.targetUrl}</p>
-            <div className={styles.metaRow}>
-              <span className={styles.metaChip}>Captured {report.capturedAt}</span>
-              <span className={styles.metaChip}>Run {report.auditId.slice(0, 8)}</span>
-              <span className={styles.metaChip}>0 API calls</span>
+            <div className={styles.summaryMeta}>
+              <span className={styles.metaTag}>{audit.totals.found} found on page</span>
+              <span className={styles.metaTag}>{audit.totals.tested} tested</span>
+              <span className={styles.metaTag}>{audit.totals.skipped} skipped</span>
+              <span className={styles.metaTag}>Click any screenshot to enlarge</span>
             </div>
           </div>
 
-          <div className={styles.snapshotCard}>
-            <div className={styles.snapshotBar}>
-              Captured page snapshot ({report.totals.found} controls outlined)
-            </div>
-            <div className={styles.snapshotWell}>
+          {sampleData.snapshot && (
+            <div className={styles.snapshotCard}>
+              <div className={styles.snapshotHead}>
+                <span>CAPTURED PAGE SNAPSHOT</span>
+                <span style={{ color: "var(--cyan)" }}>{audit.totals.found} controls outlined</span>
+              </div>
               <button
                 type="button"
-                className={styles.shotButton}
-                onClick={() =>
-                  setLightbox({
-                    src: report.snapshotImage,
-                    alt: `Captured TaskBoard snapshot with ${report.totals.found} numbered interactive control outlines`,
-                  })
-                }
+                className={styles.snapshotImgBtn}
+                onClick={() => setLightboxSrc(sampleData.snapshot)}
                 aria-label="Enlarge captured page snapshot"
               >
                 <img
-                  src={report.snapshotImage}
-                  alt={`Captured TaskBoard snapshot with ${report.totals.found} numbered interactive control outlines`}
+                  src={sampleData.snapshot}
+                  alt="Captured TaskBoard broken demo screenshot with numbered control outlines"
                   className={styles.snapshotImg}
                 />
               </button>
             </div>
-          </div>
+          )}
         </section>
 
-        <section className={styles.countsGrid} aria-label="Audit verdict counts">
+        <section className={styles.countsGrid} aria-label="Audit totals">
           <div className={styles.countCard}>
-            <span className={styles.countValue}>{report.totals.found}</span>
+            <span className={styles.countVal}>{audit.totals.found}</span>
             <span className={styles.countLabel}>Found</span>
           </div>
           <div className={styles.countCard}>
-            <span className={styles.countValue}>{report.totals.tested}</span>
+            <span className={styles.countVal}>{audit.totals.tested}</span>
             <span className={styles.countLabel}>Tested</span>
           </div>
           <div className={`${styles.countCard} ${styles.countWorks}`}>
-            <span className={styles.countValue}>{report.totals.works}</span>
+            <span className={styles.countVal}>{audit.totals.works}</span>
             <span className={styles.countLabel}>Works</span>
           </div>
           <div className={`${styles.countCard} ${styles.countBroken}`}>
-            <span className={styles.countValue}>{report.totals.broken}</span>
+            <span className={styles.countVal}>{audit.totals.broken}</span>
             <span className={styles.countLabel}>Broken</span>
           </div>
           <div className={`${styles.countCard} ${styles.countUnclear}`}>
-            <span className={styles.countValue}>{report.totals.unclear}</span>
+            <span className={styles.countVal}>{audit.totals.unclear}</span>
             <span className={styles.countLabel}>Unclear</span>
           </div>
           <div className={styles.countCard}>
-            <span className={styles.countValue}>{report.totals.missing}</span>
+            <span className={styles.countVal}>{audit.totals.missing}</span>
             <span className={styles.countLabel}>Not found</span>
           </div>
         </section>
 
-        <div className={styles.toolbar}>
-          <div className={styles.filters} role="group" aria-label="Filter results by status">
+        <section className={styles.toolbar}>
+          <div className={styles.filterRow} role="group" aria-label="Filter results by status">
             {(
               [
-                ["all", "All"],
-                ["works", "Works"],
-                ["broken", "Broken"],
-                ["unclear", "Unclear"],
-                ["missing", "Not found"],
-              ] as const
-            ).map(([key, label]) => (
+                { key: "all", label: `All (${audit.results.length})` },
+                { key: "works", label: `Works (${audit.totals.works})` },
+                { key: "broken", label: `Broken (${audit.totals.broken})` },
+                { key: "unclear", label: `Unclear (${audit.totals.unclear})` },
+                { key: "missing", label: `Not found (${audit.totals.missing})` },
+              ] as { key: FilterKey; label: string }[]
+            ).map((item) => (
               <button
-                key={key}
+                key={item.key}
                 type="button"
-                className={`${styles.filterPill} ${
-                  filter === key ? styles.filterPillActive : ""
-                }`}
-                onClick={() => setFilter(key)}
-                aria-pressed={filter === key}
+                className={`${styles.filterBtn} ${filter === item.key ? styles.filterBtnActive : ""}`}
+                onClick={() => setFilter(item.key)}
               >
-                {label} ({filterCounts[key]})
+                {item.label}
               </button>
             ))}
           </div>
 
-          <button
-            type="button"
-            className={`${styles.btn} ${styles.btnAmber}`}
-            onClick={handleCopyPrompt}
-          >
-            <IconCopy size={14} />
-            {copied ? "Copied!" : "Copy fix prompt"}
+          <button type="button" className={`${styles.btn} ${styles.btnAmber}`} onClick={handleCopyPrompt}>
+            <IconCopy size={13} />
+            <span>{copied ? "Copied fix prompt!" : "Copy fix prompt"}</span>
           </button>
-        </div>
+        </section>
 
-        {filteredResults.length === 0 ? (
+        {filtered.length === 0 ? (
           <div className={styles.emptyState}>
-            No controls with status <strong>{filter === "missing" ? "Not found" : filter}</strong> in this sample snapshot.
+            No controls in this saved sample report have status <strong>{filter}</strong>.
           </div>
         ) : (
-          <section className={styles.cardsGrid} aria-label="Control verdicts">
-            {filteredResults.map((item) => {
-              const idLabel = `#${String(item.controlId).padStart(2, "0")}`;
-              return (
-                <article
-                  key={item.controlId}
-                  className={`${styles.resultCard} ${
-                    item.status === "works" ? styles.cardWorks : styles.cardBroken
-                  }`}
-                >
-                  <div className={styles.cardHeader}>
-                    <div className={styles.cardTitleGroup}>
-                      <h2 className={styles.cardName}>
-                        <span className={styles.cardId}>{idLabel}</span>
-                        {item.name}
-                      </h2>
-                      <div className={styles.cardTags}>
-                        <span className={styles.roleTag}>{item.role}</span>
-                        <span
-                          className={`${styles.decidedTag} ${
-                            item.decidedBy === "ai" ? styles.decidedAi : ""
-                          }`}
-                        >
-                          Decided by {item.decidedBy === "ai" ? "AI" : "Code"}
-                        </span>
-                        <span className={styles.roleTag}>
-                          {item.tries} {item.tries === 1 ? "try" : "tries"}
-                        </span>
-                      </div>
-                    </div>
-                    <StatusBadge status={item.status} />
-                  </div>
+          <section className={styles.cardsGrid} aria-label="Sample control results">
+            {filtered.map((res) => (
+              <article
+                key={res.control_id}
+                className={`${styles.resultCard} ${
+                  res.status === "broken"
+                    ? styles.resultBroken
+                    : res.status === "works"
+                    ? styles.resultWorks
+                    : ""
+                }`}
+              >
+                <div className={styles.cardTop}>
+                  <span className={styles.cardId}>#{String(res.control_id).padStart(2, "0")}</span>
+                  <span className={styles.roleTag}>{res.control_role || "control"}</span>
+                </div>
 
+                <h2 className={styles.cardName}>{res.control_name || `Control #${res.control_id}`}</h2>
+
+                <div className={styles.statusRow}>
+                  <StatusBadge status={res.status} />
+                  <span className={styles.decidedTag}>
+                    {res.decided_by === "code" ? "Decided by Code" : "AI judgement"}
+                  </span>
+                  <span className={styles.decidedTag}>
+                    {res.tries} {res.tries === 1 ? "try" : "tries"}
+                  </span>
+                </div>
+
+                <p className={styles.reason}>{res.reason}</p>
+
+                {(res.before_image || res.after_image) && (
                   <div className={styles.shotsGrid}>
-                    <figure className={styles.shotFigure}>
-                      <figcaption className={styles.shotCaption}>Before</figcaption>
-                      <button
-                        type="button"
-                        className={styles.shotButton}
-                        onClick={() =>
-                          setLightbox({
-                            src: item.beforeImage,
-                            alt: `${idLabel} ${item.name} — before click`,
-                          })
-                        }
-                        aria-label={`Enlarge before screenshot for ${item.name}`}
-                      >
+                    {res.before_image && (
+                      <figure className={styles.shotFigure}>
+                        <figcaption className={styles.shotCap}>BEFORE</figcaption>
                         <img
-                          src={item.beforeImage}
-                          alt={`${idLabel} ${item.name} — before click`}
+                          src={res.before_image}
+                          alt={`Before screenshot for ${res.control_name || "control"}`}
                           className={styles.shotImg}
-                          loading="lazy"
+                          onClick={() => setLightboxSrc(res.before_image || null)}
                         />
-                      </button>
-                    </figure>
-
-                    <figure className={styles.shotFigure}>
-                      <figcaption className={styles.shotCaption}>After</figcaption>
-                      <button
-                        type="button"
-                        className={styles.shotButton}
-                        onClick={() =>
-                          setLightbox({
-                            src: item.afterImage,
-                            alt: `${idLabel} ${item.name} — after click`,
-                          })
-                        }
-                        aria-label={`Enlarge after screenshot for ${item.name}`}
-                      >
+                      </figure>
+                    )}
+                    {res.after_image && (
+                      <figure className={styles.shotFigure}>
+                        <figcaption className={styles.shotCap}>AFTER</figcaption>
                         <img
-                          src={item.afterImage}
-                          alt={`${idLabel} ${item.name} — after click`}
+                          src={res.after_image}
+                          alt={`After screenshot for ${res.control_name || "control"}`}
                           className={styles.shotImg}
-                          loading="lazy"
+                          onClick={() => setLightboxSrc(res.after_image || null)}
                         />
-                      </button>
-                    </figure>
+                      </figure>
+                    )}
                   </div>
+                )}
 
-                  <p className={styles.reason}>{item.reason}</p>
-
-                  {item.diffs.length > 0 && (
-                    <ul className={styles.diffList}>
-                      {item.diffs.map((diff) => (
-                        <li key={diff}>{diff}</li>
+                {res.diffs && res.diffs.length > 0 && (
+                  <div className={styles.diffsBox}>
+                    <strong>Measured DOM changes:</strong>
+                    <ul>
+                      {res.diffs.map((d, idx) => (
+                        <li key={idx}>{d}</li>
                       ))}
                     </ul>
-                  )}
-                </article>
-              );
-            })}
+                  </div>
+                )}
+              </article>
+            ))}
           </section>
         )}
       </main>
 
-      {lightbox && (
-        <div
-          className={styles.lightbox}
-          role="dialog"
-          aria-modal="true"
-          aria-label={lightbox.alt}
-          onClick={() => setLightbox(null)}
-        >
-          <div
-            className={styles.lightboxInner}
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className={styles.lightboxHead}>
-              <span className={styles.lightboxTitle}>{lightbox.alt}</span>
-              <button
-                type="button"
-                className={styles.lightboxClose}
-                onClick={() => setLightbox(null)}
-                aria-label="Close screenshot preview"
-              >
-                <IconClose size={16} />
+      {lightboxSrc && (
+        <div className={styles.lightbox} onClick={() => setLightboxSrc(null)}>
+          <div className={styles.lightboxInner} onClick={(e) => e.stopPropagation()}>
+            <img src={lightboxSrc} alt="Enlarged sample screenshot" className={styles.lightboxImg} />
+            <div style={{ display: "flex", justifyContent: "flex-end" }}>
+              <button type="button" className={styles.btn} onClick={() => setLightboxSrc(null)}>
+                <IconClose size={13} />
+                Close
               </button>
             </div>
-            <img
-              src={lightbox.src}
-              alt={lightbox.alt}
-              className={styles.lightboxImg}
-            />
           </div>
         </div>
       )}
