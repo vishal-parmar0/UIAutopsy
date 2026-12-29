@@ -10,7 +10,13 @@ from fastapi.responses import FileResponse
 
 from app.browser.run import BrowserManager
 from app.config import MAX_CONTROLS, Settings
-from app.deps import AuthContext, assert_owner, require_read_auth, require_write_auth
+from app.deps import (
+    AuthContext,
+    assert_owner,
+    require_read_auth,
+    require_write_auth,
+    resolve_requested_model,
+)
 from app.errors import ApiErrorException
 from app.judge.rules import build_fallback_plan
 from app.judge.verdict import compute_audit_totals, format_audit_summary
@@ -30,11 +36,34 @@ from app.store import MemoryStore
 router = APIRouter(tags=["audits"])
 
 
-def _resolve_gemma_client(request: Request, auth: AuthContext, settings: Settings) -> Any:
+def _resolve_gemma_client(
+    request: Request,
+    auth: AuthContext,
+    settings: Settings,
+    model_override: str | None = None,
+) -> Any:
     factory = getattr(request.app.state, "gemma_factory", None)
     if factory is None:
         return None
-    return factory(auth, settings)
+    effective_settings = (
+        settings
+        if not model_override or model_override == settings.gemma_model
+        else Settings(
+            gemini_api_key=settings.gemini_api_key,
+            gemma_model=model_override,
+            access_code=settings.access_code,
+            frontend_origins=settings.frontend_origins,
+            allow_local=settings.allow_local,
+            port=settings.port,
+            tmpdir=settings.tmpdir,
+            trust_proxy_headers=settings.trust_proxy_headers,
+            rate_limit_requests=settings.rate_limit_requests,
+            rate_limit_window_seconds=settings.rate_limit_window_seconds,
+            run_ttl_seconds=settings.run_ttl_seconds,
+            require_https_for_byok=settings.require_https_for_byok,
+        )
+    )
+    return factory(auth, effective_settings)
 
 
 @router.post("/audits")
@@ -103,7 +132,12 @@ async def create_audit(
         )
 
     selected_controls = [controls_by_id[cid] for cid in deduped_ids]
-    gemma_client = _resolve_gemma_client(request, auth, settings) if payload.analyze_with_ai else None
+    model_override = resolve_requested_model(request, settings)
+    gemma_client = (
+        _resolve_gemma_client(request, auth, settings, model_override)
+        if payload.analyze_with_ai
+        else None
+    )
     ai_total = len(selected_controls) if (payload.analyze_with_ai and gemma_client is not None) else 0
 
     initial_totals = compute_audit_totals(
@@ -240,7 +274,12 @@ async def retest_control(
         raise ApiErrorException(404, "not_found", "Audit not found or expired.")
     assert_owner(auth, record.owner_hash)
 
-    gemma_client = _resolve_gemma_client(request, auth, settings) if payload.analyze_with_ai else None
+    model_override = resolve_requested_model(request, settings)
+    gemma_client = (
+        _resolve_gemma_client(request, auth, settings, model_override)
+        if payload.analyze_with_ai
+        else None
+    )
     return await retest_single_control(
         audit_id=audit_id,
         control_id=payload.control_id,
@@ -264,8 +303,9 @@ async def get_evidence_image(
     """Serve a protected scan slice or audit before/after PNG/JPEG image."""
     store: MemoryStore = request.app.state.store
     owner_hash = store.get_run_owner(run_id)
-    if owner_hash is not None:
-        assert_owner(auth, owner_hash)
+    if owner_hash is None:
+        raise ApiErrorException(404, "not_found", "Evidence image not found or expired.")
+    assert_owner(auth, owner_hash)
 
     path = store.get_run_file_path(run_id, name)
     if path is None:

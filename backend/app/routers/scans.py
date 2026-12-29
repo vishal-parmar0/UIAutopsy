@@ -8,8 +8,14 @@ from typing import Any
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 
 from app.browser.run import BrowserManager
-from app.config import Settings
-from app.deps import AuthContext, assert_owner, require_read_auth, require_write_auth
+from app.config import MAX_IMAGE_BYTES, Settings
+from app.deps import (
+    AuthContext,
+    assert_owner,
+    require_read_auth,
+    require_write_auth,
+    resolve_requested_model,
+)
 from app.errors import ApiErrorException
 from app.models import ScanJobStatus, ScanResponse
 from app.services.scan_service import perform_scan, run_scan_job, validate_scan_inputs
@@ -18,11 +24,34 @@ from app.store import MemoryStore
 router = APIRouter(tags=["scans"])
 
 
-def _resolve_gemma_client(request: Request, auth: AuthContext, settings: Settings) -> Any:
+def _resolve_gemma_client(
+    request: Request,
+    auth: AuthContext,
+    settings: Settings,
+    model_override: str | None = None,
+) -> Any:
     factory = getattr(request.app.state, "gemma_factory", None)
     if factory is None:
         return None
-    return factory(auth, settings)
+    effective_settings = (
+        settings
+        if not model_override or model_override == settings.gemma_model
+        else Settings(
+            gemini_api_key=settings.gemini_api_key,
+            gemma_model=model_override,
+            access_code=settings.access_code,
+            frontend_origins=settings.frontend_origins,
+            allow_local=settings.allow_local,
+            port=settings.port,
+            tmpdir=settings.tmpdir,
+            trust_proxy_headers=settings.trust_proxy_headers,
+            rate_limit_requests=settings.rate_limit_requests,
+            rate_limit_window_seconds=settings.rate_limit_window_seconds,
+            run_ttl_seconds=settings.run_ttl_seconds,
+            require_https_for_byok=settings.require_https_for_byok,
+        )
+    )
+    return factory(auth, effective_settings)
 
 
 async def _collect_uploaded_images(
@@ -35,8 +64,16 @@ async def _collect_uploaded_images(
     if images:
         uploads.extend(images)
     collected: list[tuple[str | None, bytes]] = []
+    max_read = MAX_IMAGE_BYTES + 1
     for upload in uploads:
-        data = await upload.read()
+        data = await upload.read(max_read)
+        if len(data) > MAX_IMAGE_BYTES:
+            limit_mb = MAX_IMAGE_BYTES // (1024 * 1024)
+            raise ApiErrorException(
+                413,
+                "file_too_large",
+                f"Uploaded image exceeds the {limit_mb} MB limit.",
+            )
         collected.append((upload.filename, data))
     return collected
 
@@ -66,8 +103,9 @@ async def scan_sync(
         batch_offset=batch_offset,
         allow_local=settings.allow_local,
     )
+    model_override = resolve_requested_model(request, settings)
     scan_id = store.new_run_id()
-    gemma_client = _resolve_gemma_client(request, auth, settings)
+    gemma_client = _resolve_gemma_client(request, auth, settings, model_override)
     return await perform_scan(
         scan_id=scan_id,
         url=safe_url,
@@ -109,6 +147,7 @@ async def scan_async(
         allow_local=settings.allow_local,
     )
 
+    model_override = resolve_requested_model(request, settings)
     scan_id = store.new_run_id()
     if not store.try_acquire_slot(scan_id):
         raise ApiErrorException(
@@ -125,7 +164,7 @@ async def scan_async(
         waiting_for_gemma=False,
     )
     store.save_scan_job(initial_status, auth.owner_hash)
-    gemma_client = _resolve_gemma_client(request, auth, settings)
+    gemma_client = _resolve_gemma_client(request, auth, settings, model_override)
 
     scan_tasks: dict[str, asyncio.Task[None]] = request.app.state.scan_tasks
     task = asyncio.create_task(

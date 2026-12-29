@@ -15,6 +15,7 @@ from app.gemma.parse import (
     DesignMismatchError,
     UnderstandPayload,
     parse_ai_assessment_reply,
+    parse_fix_reply,
     parse_understand_reply,
 )
 
@@ -30,6 +31,7 @@ __all__ = [
     "UnderstandPayload",
     "default_gemma_factory",
     "parse_ai_assessment_reply",
+    "parse_fix_reply",
     "parse_understand_reply",
     "resize_image_for_model",
 ]

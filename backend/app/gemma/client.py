@@ -15,6 +15,8 @@ from PIL import Image
 from app.config import (
     ALLOWED_GEMMA_MODELS,
     DEFAULT_GEMMA_MODEL,
+    MAX_CHAT_REPLY_LENGTH,
+    MAX_MODEL_IMAGES,
     MODEL_IMAGE_MAX_WIDTH,
     MODEL_IMAGE_QUALITY,
     REQUEST_TIMEOUT_MS,
@@ -25,14 +27,17 @@ from app.gemma.parse import (
     GemmaParseError,
     UnderstandPayload,
     parse_ai_assessment_reply,
+    parse_fix_reply,
     parse_understand_reply,
 )
 from app.gemma.prompts import (
     build_ai_assessment_prompt,
+    build_chat_prompt,
+    build_fix_prompt,
     build_repair_prompt,
     build_understand_prompt,
 )
-from app.models import AIAssessment, AuditResult, Control, Plan
+from app.models import AIAssessment, AuditResult, Control, FixResponse, Plan
 
 logger = logging.getLogger("uiautopsy.gemma")
 
@@ -338,6 +343,90 @@ class GemmaClient:
             assessment = assessment.model_copy(update={"uncertainty": joined_uncertainty})
 
         return assessment
+
+    async def suggest_fix(
+        self,
+        *,
+        mode: str,
+        target_url: str,
+        issues: list[dict[str, Any]],
+        note: str,
+        images: list[tuple[str, bytes]],
+        code_snippets: list[tuple[str, str]],
+        valid_control_ids: set[int],
+    ) -> FixResponse:
+        """Generate structured fix recommendations grounded in evidence and optional attachments."""
+        capped_images = images[:MAX_MODEL_IMAGES]
+        prompt = build_fix_prompt(
+            mode=mode,
+            target_url=target_url,
+            issues=issues,
+            note=note,
+            code_snippets=code_snippets,
+            has_images=bool(capped_images),
+            valid_control_ids=sorted(valid_control_ids),
+        )
+        contents: list[Any] = [prompt]
+        for label, data in capped_images:
+            contents.extend(self._to_image_part(label, data))
+
+        raw_text, used_model = await self._generate_with_policy(contents, max_output_tokens=1400)
+        try:
+            return parse_fix_reply(
+                raw_text,
+                valid_control_ids=valid_control_ids,
+                has_code_snippets=bool(code_snippets),
+                model=used_model,
+            )
+        except GemmaParseError:
+            repair_prompt = build_repair_prompt(
+                raw_text,
+                '{"likely_cause": str, "suggested_change": str, "copy_prompt": str, '
+                '"grouped_issues": [{"group_title": str, "control_ids": [int], "summary": str}], '
+                '"cause_is_guess": bool}',
+            )
+            repaired_text, used_model = await self._generate_with_policy(
+                [repair_prompt], max_output_tokens=1400
+            )
+            try:
+                return parse_fix_reply(
+                    repaired_text,
+                    valid_control_ids=valid_control_ids,
+                    has_code_snippets=bool(code_snippets),
+                    model=used_model,
+                )
+            except GemmaParseError as exc:
+                raise GemmaUnavailableError(
+                    "Gemma 4 returned malformed fix guidance twice. Please try again."
+                ) from exc
+
+    async def chat(
+        self,
+        *,
+        message: str,
+        history: list[dict[str, str]],
+        context_summary: dict[str, Any] | None,
+        images: list[tuple[str, bytes]],
+        code_snippets: list[tuple[str, str]],
+    ) -> tuple[str, str]:
+        """Answer contextual UI audit questions using Gemma 4 only (reply <= 4000 chars)."""
+        capped_images = images[:MAX_MODEL_IMAGES]
+        prompt = build_chat_prompt(
+            message=message,
+            history=history,
+            context_summary=context_summary,
+            code_snippets=code_snippets,
+            has_images=bool(capped_images),
+        )
+        contents: list[Any] = [prompt]
+        for label, data in capped_images:
+            contents.extend(self._to_image_part(label, data))
+
+        raw_text, used_model = await self._generate_with_policy(contents, max_output_tokens=700)
+        reply = (raw_text or "").strip()
+        if not reply:
+            return "Gemma 4 returned an empty reply. Please rephrase or try again.", used_model
+        return reply[:MAX_CHAT_REPLY_LENGTH], used_model
 
 
 def default_gemma_factory(auth: Any, settings: Settings) -> GemmaClient | None:

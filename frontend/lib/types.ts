@@ -13,10 +13,44 @@ export type FixMode = "single" | "all_broken" | "general";
 export type StepKind = "click" | "type";
 export type ChatRole = "user" | "assistant";
 export type AuthMode = "code" | "user_key";
+export type GemmaModelId = "gemma-4-26b-a4b-it" | "gemma-4-31b-it";
+
+export const ALLOWED_GEMMA_MODELS: readonly GemmaModelId[] = [
+  "gemma-4-26b-a4b-it",
+  "gemma-4-31b-it",
+] as const;
 
 export interface AuthCredentials {
   mode: AuthMode;
   value: string;
+  model?: GemmaModelId;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: ChatRole;
+  text: string;
+  model?: string;
+  isError?: boolean;
+  retryPayload?: {
+    message: string;
+    images: File[];
+    codeFiles: File[];
+  };
+}
+
+export interface HistoryEntry {
+  id: string;
+  savedAt: number;
+  url: string;
+  pageTitle: string;
+  summary: string;
+  auditId: string | null;
+  scanId: string;
+  totals: AuditTotals;
+  results: AuditResult[];
+  controls: Control[];
+  missing: MissingItem[];
 }
 
 export interface ApiErrorBody {

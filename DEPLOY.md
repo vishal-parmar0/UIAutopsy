@@ -1,14 +1,14 @@
 # Deployment Guide — UIAutopsy
 
-> **Status:** Planned deployment architecture only. **UIAutopsy is not deployed yet** (currently at Phase 1 foundation). Do not deploy until full security, browser automation, AI integration, and testing phases are completed.
+> **Status:** Production-preparation guide. **UIAutopsy is not deployed yet.** Do not claim deployment succeeded until live health probes and smoke tests pass on your target host.
 
 ---
 
-## Planned Topology
+## Architecture Overview
 
-- **Frontend:** [Vercel](https://vercel.com) (or any Node.js `22+` host running Next.js `16.5.3`).
-- **Backend:** Container host supporting Docker and sufficient RAM for headless Chromium (e.g., Render or Railway), built from [`backend/Dockerfile`](backend/Dockerfile).
-- **Standalone Demo (`demo/`):** Host separately as a static site if a public live target is desired. Never bundle `demo/` inside `frontend/public/`.
+- **Frontend:** [Vercel](https://vercel.com) (Node.js `22+`, Next.js `16.5.3` static/SSR output with CSP & security headers from `frontend/next.config.ts`).
+- **Backend:** Docker container host with enough RAM for headless Chromium (e.g., Render or Railway), built from [`backend/Dockerfile`](backend/Dockerfile).
+- **Standalone Demo (`demo/`):** Host separately as a static site if you want a public live demo target.
 
 ---
 
@@ -18,49 +18,50 @@
 - **Install command:** `npm ci`
 - **Build command:** `npm run build`
 - **Environment variables:**
-  - `NEXT_PUBLIC_API_URL=https://<your-backend-host>` (must use `https://` in production so BYOK transport checks in Phase 3+ pass).
+  - `NEXT_PUBLIC_API_URL=https://<your-backend-host>` (must be `https://` in production so BYOK transport checks pass).
 
-Never place `GEMINI_API_KEY`, `ACCESS_CODE`, or `ACCESS_PASSWORD` in frontend environment variables.
+Never place `GEMINI_API_KEY`, `ACCESS_CODE`, or `ACCESS_PASSWORD` in frontend env vars.
 
 ---
 
 ## Backend Deployment (Render / Railway via Docker)
 
 - **Dockerfile:** `backend/Dockerfile`
-- **Base image:** `mcr.microsoft.com/playwright/python:v1.66.1-noble` (exact version match with `playwright==1.66.1` in `backend/requirements.txt`).
-- **Process command:** `uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1`
-  - `--workers 1` is mandatory once in-process `MemoryStore`, rate limiting, and active audit slot locking are added in Phase 3+.
-- **Required / supported environment variables:**
+- **Base image:** `mcr.microsoft.com/playwright/python:v1.66.1-noble` (exact match for `playwright==1.66.1`).
+- **Startup command:** `uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1`
+  - **Single worker (`--workers 1`) and single replica (`1`) are mandatory** because `MemoryStore`, `RateLimiter`, HMAC `owner_secret`, and the concurrency slot live in process RAM.
 
-| Variable | Required in Prod | Default | Purpose |
+### Environment Variables
+
+| Variable | Required in Prod | Default | Notes |
 |---|---|---|---|
-| `GEMINI_API_KEY` | Optional if BYOK-only; required for shared access code | `""` | Google AI Studio key for Gemma 4 calls |
+| `GEMINI_API_KEY` | Required for shared code mode | `""` | Google AI Studio key for Gemma 4 only |
 | `GEMMA_MODEL` | No | `gemma-4-26b-a4b-it` | Strictly `gemma-4-26b-a4b-it` or `gemma-4-31b-it` |
-| `ACCESS_CODE` | Required if shared code mode enabled | `""` | Shared visitor access code (takes precedence over `ACCESS_PASSWORD`) |
-| `ACCESS_PASSWORD` | Legacy alias only | `""` | Fallback alias for `ACCESS_CODE` |
-| `FRONTEND_ORIGIN` | Yes | `http://localhost:3000` | Exact comma-separated HTTPS frontend origins (no wildcards) |
-| `ALLOW_LOCAL` | No | `false` | **Must remain `false` in production** to block localhost/loopback SSRF |
+| `ACCESS_CODE` | Required for shared code mode | `""` | Shared visitor access code (takes precedence over `ACCESS_PASSWORD`) |
+| `ACCESS_PASSWORD` | Legacy alias | `""` | Optional fallback alias |
+| `FRONTEND_ORIGIN` | Yes | `http://localhost:3000` | Exact comma-separated HTTPS frontend origins (no wildcards `*`) |
+| `ALLOW_LOCAL` | Yes | `false` | **Must remain `false` in production** |
 | `PORT` | Host-managed | `8000` | Bind port for Uvicorn |
-| `TMPDIR` | No | `/tmp` | Parent dir for ephemeral temp PNGs (Phase 3/7) |
-| `TRUST_PROXY_HEADERS` | No | `false` | Set `true` only behind a trusted reverse proxy (enforced starting in Phase 3) |
+| `TMPDIR` | No | `/tmp` | Parent dir for ephemeral PNGs (1h TTL auto-cleanup) |
+| `TRUST_PROXY_HEADERS` | Behind single trusted proxy | `false` | Enables rightmost valid IP extraction for rate limiting & HSTS detection |
 
 ---
 
-## Health-Check Expectations
+## Health Checks & Probes
 
-- **Liveness check path:** `GET /health`
-- **Expected HTTP status:** `200 OK`
-- **Current Phase 1 response:** `status: "ok"`, `browser_ready: false`, `screenshot_ok: null`, `gemma_model`, `gemma_configured`, `code_enabled`, `allow_local`, `busy: false`.
-- **Target Phase 4+ deep check:** `GET /health?probe=true` returning `browser_ready: true` and `screenshot_ok: true`.
+- **Liveness:** `GET /health` → `200 OK` (`status: "ok"`, `browser_ready`, `gemma_model`, `gemma_configured`, `code_enabled`, `allow_local`, `busy`).
+- **Deep Chromium Probe:** `GET /health?probe=true` → `200 OK` with `browser_ready: true` and `screenshot_ok: true` (renders local HTML with zero external navigation; returns `503` if Chromium or screenshot capture fails).
 
 ---
 
-## Prerequisites & Security Reminders
+## Production Security Checklist & Residual Limitations
 
-1. Serve both frontend and backend strictly over **HTTPS**.
+1. Enforce **HTTPS** on both frontend and backend; verify HSTS is emitted behind your proxy (`TRUST_PROXY_HEADERS=true`).
 2. Keep `ALLOW_LOCAL=false` in production.
-3. Set `FRONTEND_ORIGIN` to the exact production frontend URL (no trailing slash, no `*`).
-4. Keep secrets exclusively in host secret stores; verify `.dockerignore` excludes `.env*` and local virtual environments.
-5. Do not scale backend replicas above `1` while state remains in-process RAM (`MemoryStore`).
-6. Confirm container RAM allocation after Phase 4 Playwright integration (exact RAM ceiling has not been benchmarked yet).
-7. Always keep the Docker base image tag synchronized with `playwright==...` in `backend/requirements.txt`.
+3. Restrict `FRONTEND_ORIGIN` strictly to your deployed frontend URL(s).
+4. Verify `.dockerignore` excludes `.env*`, caches, and local venvs.
+5. **Known infrastructure limitations:**
+   - DNS rebinding TOCTOU between Python DNS screening and Chromium resolution should be mitigated at the host/VPC egress layer by blocking RFC1918 and cloud metadata IPs (`169.254.169.254`, `100.100.100.200`, `fd00:ec2::254`).
+   - Chromium launches with `--no-sandbox` inside standard Docker containers; consider running as non-root with a restricted seccomp profile.
+   - `MemoryStore` and `RateLimiter` reset on container restart; do not scale beyond 1 worker/replica without migrating state out-of-process.
+   - Docker image build has not been executed in the local development environment (Docker CLI unavailable).

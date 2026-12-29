@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.config import MAX_SETUP_STEPS
-from app.models import AIAssessment, MissingItem, Plan, SetupStep, VerdictStatus
+from app.models import AIAssessment, FixResponse, GroupedIssue, MissingItem, Plan, SetupStep, VerdictStatus
 
 _FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL | re.IGNORECASE)
 _VALID_CONFIDENCE = frozenset({"high", "medium", "low"})
@@ -208,4 +208,64 @@ def parse_ai_assessment_reply(
         agrees_with_deterministic=agrees,
         suggested_status=suggested_status,
         disagreement_reason=disagreement_reason,
+    )
+
+
+def parse_fix_reply(
+    raw_text: str,
+    *,
+    valid_control_ids: set[int],
+    has_code_snippets: bool,
+    model: str,
+) -> FixResponse:
+    """Validate Gemma 4 /fixes JSON, strip hallucinated IDs, and enforce cause_is_guess."""
+    data = _extract_json_object(raw_text)
+
+    likely_cause = _clean_str(data.get("likely_cause"), 1200)
+    suggested_change = _clean_str(data.get("suggested_change"), 1800)
+    copy_prompt = _clean_str(data.get("copy_prompt"), 2400)
+    if not likely_cause or not suggested_change:
+        raise GemmaParseError("Gemma 4 fix JSON must include likely_cause and suggested_change.")
+    if not copy_prompt:
+        copy_prompt = f"Investigate and fix the reported UI control issue:\n{suggested_change}"
+
+    grouped_issues: list[GroupedIssue] = []
+    raw_groups = data.get("grouped_issues")
+    if isinstance(raw_groups, list):
+        for entry in raw_groups[:20]:
+            if not isinstance(entry, dict):
+                continue
+            title = _clean_str(entry.get("group_title"), 160)
+            summary = _clean_str(entry.get("summary"), 500)
+            if not title:
+                continue
+            raw_ids = entry.get("control_ids")
+            filtered_ids: list[int] = []
+            if isinstance(raw_ids, list):
+                for cid in raw_ids:
+                    if (
+                        isinstance(cid, int)
+                        and not isinstance(cid, bool)
+                        and cid in valid_control_ids
+                        and cid not in filtered_ids
+                    ):
+                        filtered_ids.append(cid)
+            grouped_issues.append(
+                GroupedIssue(
+                    group_title=title,
+                    control_ids=filtered_ids,
+                    summary=summary,
+                )
+            )
+
+    raw_guess = data.get("cause_is_guess")
+    cause_is_guess = True if not has_code_snippets else bool(raw_guess if isinstance(raw_guess, bool) else True)
+
+    return FixResponse(
+        likely_cause=likely_cause,
+        suggested_change=suggested_change,
+        copy_prompt=copy_prompt,
+        grouped_issues=grouped_issues,
+        cause_is_guess=cause_is_guess,
+        model=model,
     )

@@ -10,7 +10,11 @@ import type {
   Audit,
   AuditCreateRequest,
   AuthCredentials,
+  ChatResponse,
+  ChatTurn,
   ControlRetestRequest,
+  FixMode,
+  FixResponse,
   HealthResponse,
   ScanJobStatus,
   SectionType,
@@ -109,11 +113,17 @@ export function buildAuthHeaders(
     return {};
   }
   const value = auth.value.trim();
+  const headers: Record<string, string> = {};
+  if (auth.model) {
+    headers["X-Gemma-Model"] = auth.model;
+  }
   if (auth.mode === "user_key") {
     assertSafeTransportForUserKey(apiBaseUrl, pageOrigin);
-    return { "X-User-Gemma-Key": value };
+    headers["X-User-Gemma-Key"] = value;
+    return headers;
   }
-  return { "X-Access-Code": value };
+  headers["X-Access-Code"] = value;
+  return headers;
 }
 
 export function shouldShowSampleLink(error: unknown): boolean {
@@ -307,6 +317,68 @@ export function retestControl(
     method: "POST",
     auth,
     body: payload,
+  });
+}
+
+export function generateFixes(params: {
+  mode: FixMode;
+  auditId?: string | null;
+  controlIds?: number[];
+  note?: string;
+  images?: File[];
+  codeFiles?: File[];
+  auth: AuthCredentials;
+  signal?: AbortSignal;
+}): Promise<FixResponse> {
+  const form = new FormData();
+  form.append("mode", params.mode);
+  if (params.auditId) form.append("audit_id", params.auditId);
+  form.append("control_ids", JSON.stringify(params.controlIds ?? []));
+  if (params.note) form.append("note", params.note);
+  for (const img of (params.images ?? []).slice(0, 2)) {
+    form.append("images", img);
+  }
+  for (const code of (params.codeFiles ?? []).slice(0, 3)) {
+    form.append("code_files", code);
+  }
+  return requestJson<FixResponse>("/fixes", {
+    method: "POST",
+    auth: params.auth,
+    body: form,
+    signal: params.signal,
+  });
+}
+
+export function sendChatMessage(params: {
+  message: string;
+  history: ChatTurn[];
+  auditId?: string | null;
+  scanId?: string | null;
+  selectedControlId?: number | null;
+  images?: File[];
+  codeFiles?: File[];
+  auth: AuthCredentials;
+  signal?: AbortSignal;
+}): Promise<ChatResponse> {
+  const form = new FormData();
+  form.append("message", params.message);
+  form.append("history", JSON.stringify(params.history.slice(-8)));
+  if (params.auditId) form.append("audit_id", params.auditId);
+  if (params.scanId) form.append("scan_id", params.scanId);
+  if (params.selectedControlId != null) {
+    form.append("selected_control_id", String(params.selectedControlId));
+  }
+  for (const img of (params.images ?? []).slice(0, 2)) {
+    form.append("images", img);
+  }
+  for (const code of (params.codeFiles ?? []).slice(0, 3)) {
+    form.append("code_files", code);
+  }
+  return requestJson<ChatResponse>("/chat", {
+    method: "POST",
+    auth: params.auth,
+    body: form,
+    signal: params.signal,
   });
 }
 

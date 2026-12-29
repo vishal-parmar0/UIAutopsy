@@ -14,6 +14,7 @@ import {
   IconVisibilityOff,
 } from "@/components/Icons";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { buildFixPrompt } from "@/lib/ReportExport";
 import rawReport from "@/lib/sampleReport.json";
 import styles from "./sample.module.css";
 
@@ -86,21 +87,6 @@ function StatusBadge({ status }: { status: VerdictStatus }) {
   );
 }
 
-function buildFixPrompt(data: SampleReport): string {
-  const broken = data.results.filter((r) => r.status === "broken");
-  const lines = [
-    `Fix the ${broken.length} broken controls found in ${data.appTitle}:`,
-    `Summary: ${data.totals.works} of ${data.totals.tested} tested controls passed (${data.totals.found} found).`,
-    "",
-  ];
-  broken.forEach((item) => {
-    lines.push(`- #${String(item.controlId).padStart(2, "0")} ${item.name} (${item.role}): ${item.reason}`);
-  });
-  lines.push("");
-  lines.push("Verify each control updates DOM/state cleanly after interaction without introducing runtime errors.");
-  return lines.join("\n");
-}
-
 export default function SampleReportPage() {
   const [filter, setFilter] = useState<FilterKey>("all");
   const [copied, setCopied] = useState(false);
@@ -134,7 +120,20 @@ export default function SampleReportPage() {
   );
 
   const handleCopyPrompt = async () => {
-    const promptText = buildFixPrompt(report);
+    const broken = report.results.filter((r) => r.status === "broken");
+    const promptText = buildFixPrompt({
+      title: `${broken.length} broken controls found in ${report.appTitle}`,
+      targetUrl: report.targetUrl,
+      summary: `${report.totals.works} of ${report.totals.tested} tested controls passed (${report.totals.found} found).`,
+      issues: broken.map((item) => ({
+        controlId: item.controlId,
+        name: item.name,
+        role: item.role,
+        status: item.status,
+        reason: item.reason,
+        evidence: item.diffs,
+      })),
+    });
     try {
       await navigator.clipboard.writeText(promptText);
       setCopied(true);
@@ -210,14 +209,14 @@ export default function SampleReportPage() {
                 onClick={() =>
                   setLightbox({
                     src: report.snapshotImage,
-                    alt: "Captured TaskBoard snapshot with 16 numbered interactive control outlines",
+                    alt: `Captured TaskBoard snapshot with ${report.totals.found} numbered interactive control outlines`,
                   })
                 }
                 aria-label="Enlarge captured page snapshot"
               >
                 <img
                   src={report.snapshotImage}
-                  alt="Captured TaskBoard snapshot with 16 numbered interactive control outlines"
+                  alt={`Captured TaskBoard snapshot with ${report.totals.found} numbered interactive control outlines`}
                   className={styles.snapshotImg}
                 />
               </button>

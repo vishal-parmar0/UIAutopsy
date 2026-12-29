@@ -23,7 +23,7 @@ from app.config import (
 )
 from app.errors import register_exception_handlers
 from app.gemma import default_gemma_factory
-from app.routers import audits, health, scans
+from app.routers import assist, audits, health, scans
 from app.security import RateLimiter
 from app.store import MemoryStore
 
@@ -51,6 +51,19 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers.setdefault(
             "Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"
         )
+        if not request.url.path.startswith("/audits/") or "/images/" not in request.url.path:
+            response.headers.setdefault("Cache-Control", "no-store")
+        # Emit HSTS only when the connection is confirmed HTTPS (never over plain HTTP dev).
+        settings: Settings | None = getattr(request.app.state, "settings", None)
+        is_https = request.url.scheme.lower() == "https"
+        if not is_https and settings is not None and settings.trust_proxy_headers:
+            fwd = request.headers.get("x-forwarded-proto", "")
+            if fwd and fwd.split(",")[-1].strip().lower() == "https":
+                is_https = True
+        if is_https:
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+            )
         return response
 
 
@@ -190,6 +203,7 @@ def create_app(
     application.include_router(health.router)
     application.include_router(scans.router)
     application.include_router(audits.router)
+    application.include_router(assist.router)
 
     return application
 

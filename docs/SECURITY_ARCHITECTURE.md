@@ -75,15 +75,16 @@ Implemented in `_resolve_auth()` (`backend/app/main.py`):
 
 | Risk | Severity | Current Status | Proposed Mitigation |
 |---|---|---|---|
-| **DNS rebinding TOCTOU** | Medium-High | Python `socket.getaddrinfo()` and Chromium DNS lookup happen separately | Pin resolved IP via proxy or Chromium `--host-resolver-rules` / egress firewall blocking RFC1918 & metadata |
-| **Missing `TRUST_PROXY_HEADERS` implementation** | Medium | `.env.example` lists `TRUST_PROXY_HEADERS=false`, but `config.py`/`main.py` ignore it and always use `request.client.host` | Implement opt-in trusted proxy IP extraction so rate limiting works per visitor behind Render/Railway |
-| **No concurrency slot on `/scan` & `/scans`** | Medium | `try_acquire_audit_slot()` only wraps `/audits` and `/retest`, not `/scan` or `/scans` | Add scan slot/semaphore limiting to prevent Chromium RAM DoS |
-| **Shared `ACCESS_CODE` has no per-user quota/expiry** | Medium | Single static secret shared by all visitors | Replace with issued short-lived tokens / per-token rate limits |
-| **Empty `expected_hash` bypass in `check_owner_hash`** | Low | Returns `True` when `expected_hash == ""` (for unit test fixtures) | Fail closed in production; make test fixtures pass explicit `owner_hash` |
-| **No server-side BYOK HTTPS check** | Low | Enforced only client-side in `frontend/lib/api.ts` | Enforce TLS termination at ingress and reject cleartext forwarded proto if applicable |
-| **Chromium `--no-sandbox` flag** | Low-Medium | Required in many default Docker containers | Run container as non-root user with strict seccomp profile / isolated worker VM |
-| **No `Content-Security-Policy` / security headers** | Low | Not set by FastAPI or Next.js | Add CSP, `X-Content-Type-Options: nosniff`, `Referrer-Policy` headers |
-| **In-memory rate limiter resets on restart** | Low | Single-process dict | Move to Redis if deploying multiple workers |
+| **DNS rebinding TOCTOU** | Medium-High | **Residual limitation** — Python `socket.getaddrinfo()` and Chromium/fetch lookups occur separately | Pin resolved IP via proxy or Chromium `--host-resolver-rules` / egress firewall blocking RFC1918 & metadata |
+| **Missing `TRUST_PROXY_HEADERS` implementation** | Medium | **Resolved (Phase 3/8)** — opt-in rightmost-IP extraction in `extract_client_ip()` | Keep `false` unless behind a trusted reverse proxy |
+| **No concurrency slot on `/scan` & `/scans`** | Medium | **Resolved (Phase 6/8)** — shared `MemoryStore.try_acquire_slot()` protects `/scan`, `/scans`, `/audits`, and `/retest` | N/A (single worker enforced) |
+| **Shared `ACCESS_CODE` has no per-user quota/expiry** | Medium | Residual — single static secret shared by code-mode visitors | Replace with issued short-lived tokens if opening publicly long-term |
+| **Empty `expected_hash` bypass in `check_owner_hash`** | Low | **Resolved (Phase 3)** — strictly fails closed on empty hashes | N/A |
+| **No server-side BYOK HTTPS check** | Low | **Resolved (Phase 3)** — `require_https_for_byok=not allow_local` checks request scheme / trusted `X-Forwarded-Proto` | Terminate TLS at ingress |
+| **Chromium `--no-sandbox` flag** | Low-Medium | Residual — required in default Docker containers without custom seccomp | Run as non-root user with strict seccomp profile / isolated worker VM |
+| **No `Content-Security-Policy` / security headers** | Low | **Resolved (Phase 8)** — FastAPI (`SecurityHeadersMiddleware` + `Cache-Control: no-store` + conditional `HSTS`) and Next.js (`frontend/next.config.ts`) both emit CSP, `nosniff`, `DENY`, `Referrer-Policy`, and `Permissions-Policy` | Tune `connect-src` to exact production API host before launch |
+| **Unbounded multipart image/code reads** | Low-Medium | **Resolved (Phase 8/10)** — route handlers read at most `MAX_IMAGE_BYTES + 1` / `MAX_CODE_FILE_BYTES + 1` bytes | Add reverse-proxy body size caps as defense in depth |
+| **In-memory rate limiter resets on restart** | Low | Residual — single-process RAM dict | Move to Redis if deploying multiple workers |
 
 ---
 

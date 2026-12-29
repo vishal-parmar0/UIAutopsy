@@ -1,12 +1,12 @@
 {
-  "capturedAt": "2026-12-28",
-  "auditId": "8f56ba24a958075b34dba67aa8f04721",
-  "appTitle": "TaskBoard (Historical Broken Demo Snapshot)",
-  "targetUrl": "TaskBoard broken demo (offline historical capture)",
-  "sourceNote": "Pre-captured offline report from an earlier TaskBoard broken-demo audit run. No backend API calls are made on this page.",
+  "capturedAt": "2026-12-29",
+  "auditId": "42ef69de946a9cf7db828311bdc60319",
+  "appTitle": "TaskBoard (Broken Demo)",
+  "targetUrl": "demo/broken/index.html (offline real Chromium capture)",
+  "sourceNote": "Pre-captured offline report generated directly from demo/broken/index.html using real headless Chromium deterministic checks. No backend API calls are made on this page.",
   "snapshotImage": "/sample/snapshot.png",
   "totals": {
-    "found": 16,
+    "found": 17,
     "tested": 6,
     "works": 2,
     "broken": 4,
@@ -16,16 +16,16 @@
   "results": [
     {
       "controlId": 1,
-      "name": "Dark mode",
+      "name": "Toggle dark mode",
       "role": "button",
       "status": "broken",
       "decidedBy": "code",
       "tries": 2,
-      "reason": "Clicking Dark mode produced no observable visual or DOM change across two isolated attempts; the page stayed on Theme: Light.",
+      "reason": "Clicking/interacting with 'Toggle dark mode' produced no observable DOM, style, URL, dialog, download, or storage change across 2 isolated attempts.",
       "beforeImage": "/sample/ctrl-1-before.png",
       "afterImage": "/sample/ctrl-1-after.png",
       "diffs": [
-        "No observable DOM or theme change detected after try 1 and try 2."
+        "No observable DOM, style, URL, or event change detected."
       ]
     },
     {
@@ -33,13 +33,15 @@
       "name": "About",
       "role": "button",
       "status": "works",
-      "decidedBy": "ai",
+      "decidedBy": "code",
       "tries": 1,
-      "reason": "Clicking About opened the About TaskBoard modal dialog with app details and a Close button.",
+      "reason": "Observable state change verified after interacting with 'About': Dialog opened: 'About TaskBoard Close TaskBoard is a deterministic sample web application built as a local test target for UIAutopsy. All ta",
       "beforeImage": "/sample/ctrl-2-before.png",
       "afterImage": "/sample/ctrl-2-after.png",
       "diffs": [
-        "Modal dialog \"About TaskBoard\" became visible with a Close button."
+        "Dialog opened: 'About TaskBoard Close TaskBoard is a deterministic sample web application built as a local test target for UIAutopsy. All task data lives st'",
+        "Visible headings changed",
+        "Control button:close-about-btn visible changed: False -> True"
       ]
     },
     {
@@ -49,11 +51,11 @@
       "status": "broken",
       "decidedBy": "code",
       "tries": 2,
-      "reason": "Clicking Add task produced no observable change across two isolated attempts; task count remained unchanged.",
+      "reason": "Clicking/interacting with 'Add task' produced no observable DOM, style, URL, dialog, download, or storage change across 2 isolated attempts.",
       "beforeImage": "/sample/ctrl-4-before.png",
       "afterImage": "/sample/ctrl-4-after.png",
       "diffs": [
-        "No observable DOM change detected after try 1 and try 2."
+        "No observable DOM, style, URL, or event change detected."
       ]
     },
     {
@@ -63,40 +65,44 @@
       "status": "broken",
       "decidedBy": "code",
       "tries": 2,
-      "reason": "Clicking Search produced no observable filtering or state change across two isolated attempts; all listed tasks stayed visible.",
+      "reason": "Clicking/interacting with 'Search' produced no observable DOM, style, URL, dialog, download, or storage change across 2 isolated attempts.",
       "beforeImage": "/sample/ctrl-6-before.png",
       "afterImage": "/sample/ctrl-6-after.png",
       "diffs": [
-        "No observable DOM change detected after try 1 and try 2."
+        "No observable DOM, style, URL, or event change detected."
       ]
     },
     {
-      "controlId": 10,
+      "controlId": 7,
       "name": "Clear completed",
       "role": "button",
       "status": "broken",
       "decidedBy": "code",
       "tries": 2,
-      "reason": "Clicking Clear completed did not remove the completed task \"Buy groceries\" across two isolated attempts.",
-      "beforeImage": "/sample/ctrl-10-before.png",
-      "afterImage": "/sample/ctrl-10-after.png",
+      "reason": "Clicking/interacting with 'Clear completed' produced no observable DOM, style, URL, dialog, download, or storage change across 2 isolated attempts.",
+      "beforeImage": "/sample/ctrl-7-before.png",
+      "afterImage": "/sample/ctrl-7-after.png",
       "diffs": [
-        "No observable DOM change detected; completed row remained visible."
+        "No observable DOM, style, URL, or event change detected."
       ]
     },
     {
-      "controlId": 12,
-      "name": "Delete (Review design mockup)",
+      "controlId": 8,
+      "name": "Delete Review design mockup",
       "role": "button",
       "status": "works",
-      "decidedBy": "ai",
+      "decidedBy": "code",
       "tries": 1,
-      "reason": "Clicking Delete removed the targeted \"Review design mockup\" row and updated remaining count from 2 to 1.",
-      "beforeImage": "/sample/ctrl-12-before.png",
-      "afterImage": "/sample/ctrl-12-after.png",
+      "reason": "Observable state change verified after interacting with 'Delete Review design mockup': Status/feedback updated: 'Deleted \"Review design mockup\".'",
+      "beforeImage": "/sample/ctrl-8-before.png",
+      "afterImage": "/sample/ctrl-8-after.png",
       "diffs": [
-        "Removed row \"Review design mockup\" and left \"Buy groceries\" and \"Send project update\".",
-        "Counter text changed from \"2 tasks remaining\" to \"1 task remaining\"."
+        "Status/feedback updated: 'Deleted \"Review design mockup\".'",
+        "List item count changed: 5 -> 4",
+        "Removed item: 'Review design mockupUIDelete'",
+        "Control removed: button:Delete Review design mockup",
+        "Control removed: input:Mark Review design mockup complete",
+        "Form value input:Mark Review design mockup complete changed: 'unchecked' -> None"
       ]
     }
   ]

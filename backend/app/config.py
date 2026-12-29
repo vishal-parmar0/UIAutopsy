@@ -25,6 +25,7 @@ CORS_ALLOW_HEADERS: tuple[str, ...] = (
     "X-Access-Password",
     "X-Access-Code",
     "X-User-Gemma-Key",
+    "X-Gemma-Model",
 )
 
 # Request & upload limits (docs/API_SPECIFICATION.md, docs/SECURITY_ARCHITECTURE.md)

@@ -7,7 +7,7 @@ from typing import Literal
 
 from fastapi import Request
 
-from app.config import Settings
+from app.config import ALLOWED_GEMMA_MODELS, Settings
 from app.errors import ApiErrorException
 from app.security import (
     RateLimiter,
@@ -124,6 +124,21 @@ def require_read_auth(request: Request) -> AuthContext:
     """Apply read-endpoint rate limit before validating caller credentials."""
     _enforce_rate_limit(request, request.app.state.read_limiter)
     return resolve_auth(request)
+
+
+def resolve_requested_model(request: Request, settings: Settings) -> str:
+    """Validate optional X-Gemma-Model header strictly against ALLOWED_GEMMA_MODELS."""
+    requested = (request.headers.get("x-gemma-model") or "").strip()
+    if not requested:
+        return settings.gemma_model
+    if requested not in ALLOWED_GEMMA_MODELS:
+        allowed = ", ".join(ALLOWED_GEMMA_MODELS)
+        raise ApiErrorException(
+            422,
+            "invalid_data",
+            f"Unsupported Gemma model {requested!r}. Allowed: {allowed}.",
+        )
+    return requested
 
 
 def assert_owner(auth: AuthContext, expected_owner_hash: str) -> None:

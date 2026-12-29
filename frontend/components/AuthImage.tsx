@@ -10,6 +10,7 @@ interface AuthImageProps {
   auth: AuthCredentials;
   alt: string;
   className?: string;
+  onClick?: (objectUrl: string, alt: string) => void;
 }
 
 export function AuthImage({
@@ -18,6 +19,7 @@ export function AuthImage({
   auth,
   alt,
   className,
+  onClick,
 }: AuthImageProps) {
   const [src, setSrc] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -69,6 +71,26 @@ export function AuthImage({
       <div className={className} aria-busy="true">
         Loading screenshot...
       </div>
+    );
+  }
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={() => onClick(src, alt)}
+        style={{
+          padding: 0,
+          border: "none",
+          background: "transparent",
+          cursor: "zoom-in",
+          display: "block",
+          width: "100%",
+        }}
+        aria-label={`Enlarge ${alt}`}
+      >
+        <img src={src} alt={alt} className={className} />
+      </button>
     );
   }
 

@@ -436,6 +436,8 @@ def test_openapi_routes_phase6_exact() -> None:
         "/audits/{audit_id}/cancel",
         "/audits/{audit_id}/retest",
         "/audits/{run_id}/images/{name}",
+        "/chat",
+        "/fixes",
         "/health",
         "/scan",
         "/scans",
