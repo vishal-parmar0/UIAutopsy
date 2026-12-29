@@ -1,4 +1,4 @@
-"""UIAutopsy FastAPI application factory and middleware wiring (Phase 3 foundation)."""
+"""UIAutopsy FastAPI application factory and middleware wiring (Phase 4 runtime)."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from app.browser.run import BrowserError, BrowserManager
 from app.config import (
     CORS_ALLOW_HEADERS,
     CORS_ALLOW_METHODS,
@@ -64,6 +65,7 @@ def create_app(
     settings: Settings | None = None,
     *,
     store: MemoryStore | None = None,
+    browser: BrowserManager | None = None,
     write_limiter: RateLimiter | None = None,
     read_limiter: RateLimiter | None = None,
 ) -> FastAPI:
@@ -76,6 +78,11 @@ def create_app(
             base_dir=resolved_settings.tmpdir,
             ttl_seconds=resolved_settings.run_ttl_seconds,
         )
+    )
+    resolved_browser = (
+        browser
+        if browser is not None
+        else BrowserManager(allow_local=resolved_settings.allow_local)
     )
     resolved_write_limiter = (
         write_limiter
@@ -98,17 +105,25 @@ def create_app(
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         application.state.settings = resolved_settings
         application.state.store = resolved_store
+        application.state.browser = resolved_browser
         application.state.write_limiter = resolved_write_limiter
         application.state.read_limiter = resolved_read_limiter
+
+        try:
+            await resolved_browser.start()
+        except BrowserError as exc:
+            # Keep server alive so /health honestly reports browser_ready=false.
+            logger.error("Chromium startup incomplete (%s)", exc.code)
 
         sweep_task = asyncio.create_task(
             _ttl_sweep_loop(resolved_store, TTL_SWEEP_INTERVAL_SECONDS)
         )
         logger.info(
-            "UIAutopsy backend started (model=%s, allow_local=%s, trust_proxy_headers=%s)",
+            "UIAutopsy backend started (model=%s, allow_local=%s, trust_proxy_headers=%s, browser_ready=%s)",
             resolved_settings.gemma_model,
             resolved_settings.allow_local,
             resolved_settings.trust_proxy_headers,
+            resolved_browser.is_ready,
         )
         try:
             yield
@@ -118,20 +133,22 @@ def create_app(
                 await sweep_task
             except asyncio.CancelledError:
                 pass
+            await resolved_browser.stop()
             logger.info("UIAutopsy backend stopped")
 
     application = FastAPI(
         title="UIAutopsy API",
-        version="0.3.0",
+        version="0.4.0",
         description=(
-            "Phase 3 backend foundation, security controls, and shared API contracts. "
-            "Browser automation, scanning, audits, Gemma 4 analysis, fix plans, and chat "
-            "are scheduled for Phases 4–10."
+            "Phase 4 backend foundation, security controls, and Playwright browser runtime. "
+            "Control discovery, testing, evidence management, Gemma 4 analysis, fix plans, "
+            "and chat are scheduled for Phases 5–10."
         ),
         lifespan=lifespan,
     )
     application.state.settings = resolved_settings
     application.state.store = resolved_store
+    application.state.browser = resolved_browser
     application.state.write_limiter = resolved_write_limiter
     application.state.read_limiter = resolved_read_limiter
 

@@ -61,8 +61,8 @@ Common codes: `bad_input` (400), `bad_url` (400), `scan_not_found` (400/404), `u
 
 ## 4. Detailed Endpoint Reference
 
-### 4.1 `GET /health`
-- **Query:** `probe: bool = false` (if `true`, renders HTML in Chromium and takes a health screenshot).
+### 4.1 `GET /health` *(Implemented — Phase 4)*
+- **Query:** `probe: bool = false` (if `true`, renders local HTML inside a fresh isolated Chromium context and captures a PNG screenshot — no external navigation).
 - **200 Response:**
 ```json
 {
@@ -76,6 +76,8 @@ Common codes: `bad_input` (400), `bad_url` (400), `scan_not_found` (400/404), `u
   "busy": false
 }
 ```
+- **Probe Errors (`?probe=true`):** `503 browser_unavailable` (Chromium not ready), `503 browser_probe_failed` (screenshot capture failed or returned empty bytes).
+- **Current Mounted Status:** Only `GET /health` is mounted through Phase 4; the remaining 10 endpoints below are planned for Phases 5–10.
 
 ### 4.2 `POST /scan` (Sync) & 4.3 `POST /scans` (Async)
 - **Content-Type:** `multipart/form-data`

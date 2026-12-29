@@ -14,10 +14,15 @@ Documents the **14 existing backend pytest modules (`82` passing tests)**, CI va
 
 ## 1. Existing Verified Test Results
 
-Latest verified local suite execution:
-- **Backend (`PYTHONPATH=. .venv/bin/pytest -v`):** **`82 passed in 24.96s`** across 14 test files.
-- **Frontend (`npm run lint && npm run build`):** `tsc --noEmit` and `next build` **PASSED** (routes: `/`, `/_not-found`, `/apple-icon.png`, `/audit`, `/icon.png`, `/sample`).
-- **Live Gemma 4 API probe:** Both `gemma-4-26b-a4b-it` and `gemma-4-31b-it` experienced Google-side `503 UNAVAILABLE` / `504 DEADLINE_EXCEEDED` spikes during interactive verification. Automated tests mock `GemmaClient` and run deterministically without network access to Google.
+### Current Repository Suite (Through Phase 4)
+- **`backend/tests/test_health.py`:** `11` tests (health response, Gemma 4 allowlist, env defaults, secret `repr()`).
+- **`backend/tests/test_security.py`:** `30` tests (`22` SSRF URL cases + `8` standalone auth/HMAC/redaction/proxy/rate-limit tests).
+- **`backend/tests/test_auth_and_api.py`:** `9` tests (headers, CORS, auth/BYOK/HTTPS, fail-closed `403`, `404 scan_not_found`, error envelopes, `TRUST_PROXY_HEADERS` rate limiting, `MemoryStore`, upload validators).
+- **`backend/tests/test_browser_runtime.py`:** `8` tests (real Chromium lifecycle, startup failure cleanup, `/health` & `/health?probe=true`, probe failures, isolated context cleanup, SSRF loopback/metadata/multi-hop redirect/subresource/scheme blocking, public destination allow check, unreachable/timeout/polling settle/closed page).
+- **Total active backend suite:** **`58` tests** across `4` modules (see Phase 4 completion report for exact run result).
+
+### Target Reference Suite (Phases 5–10 Backlog)
+The 14-module (`82` tests) breakdown below reflects the full target backend test suite once Phases 5–10 are implemented.
 
 ---
 

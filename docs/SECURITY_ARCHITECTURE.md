@@ -22,7 +22,7 @@ Implemented in `validate_url()` (`backend/app/security.py`):
 - **Cloud metadata blocklist:** Always blocks `metadata.google.internal`, `metadata.goog`, `169.254.169.254`, `100.100.100.200`, `fd00:ec2::254` (even if `ALLOW_LOCAL=true`).
 - **Localhost policy:** `localhost`, `*.localhost`, and loopback IPs (`127.0.0.1`, `::1`) are blocked unless `ALLOW_LOCAL=true`.
 - **IP & DNS screening:** Unwraps IPv4-mapped IPv6 addresses; resolves hostnames via `socket.getaddrinfo(hostname, port, proto=IPPROTO_TCP)` and checks *every* returned IP against private, link-local, multicast, reserved, unspecified, cloud metadata, and CGNAT (`100.64.0.0/10`) ranges.
-- **Sub-request / redirect guard:** `BrowserManager._new_safe_context()` intercepts `**/*` via Playwright `route()` and runs `validate_url()` on every network request triggered by the page (allowing only `data`, `blob`, `about` directly).
+- **Sub-request / redirect guard (`backend/app/browser/run.py`, Phase 4):** `BrowserManager._new_safe_context()` intercepts `**/*` via Playwright `route()` and runs `validate_url()` (via `asyncio.to_thread`) on every outgoing request. It uses `route.fetch(max_redirects=0)` to validate **every HTTP `3xx` redirect hop** (up to `5` hops) before fulfilling, strips cross-origin `Authorization`/`Cookie` headers on redirects, aborts disallowed destinations with `"blockedbyclient"`, and allows only `data`, `blob`, `about` inline schemes directly. *Remaining limitation:* DNS rebinding TOCTOU between Python DNS validation and Chromium/fetch socket connection still requires infrastructure-level mitigations (controlled DNS pinning or egress firewall blocking RFC1918 and cloud metadata ranges).
 
 ---
 

@@ -14,7 +14,7 @@ def test_health_default_response(client: TestClient) -> None:
     assert response.status_code == 200
     assert response.json() == {
         "status": "ok",
-        "browser_ready": False,
+        "browser_ready": True,
         "screenshot_ok": None,
         "gemma_model": "gemma-4-26b-a4b-it",
         "gemma_configured": False,
@@ -38,7 +38,7 @@ def test_health_reflects_configured_settings() -> None:
     assert response.status_code == 200
     assert response.json() == {
         "status": "ok",
-        "browser_ready": False,
+        "browser_ready": True,
         "screenshot_ok": None,
         "gemma_model": "gemma-4-31b-it",
         "gemma_configured": True,

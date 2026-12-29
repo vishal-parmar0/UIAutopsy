@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 from pydantic import BaseModel
 
+from app.browser.run import BrowserError
 from app.config import Settings, parse_origins
 from app.deps import AuthContext, assert_owner, require_read_auth, require_write_auth
 from app.errors import ApiErrorException
@@ -62,24 +63,48 @@ def _attach_test_probe_routes(app: FastAPI, store: MemoryStore) -> None:
         raise RuntimeError("sensitive internal stack detail")
 
 
+class _UnavailableBrowserStub:
+    """Lightweight stub so Phase 3 auth/API unit tests do not spawn Chromium."""
+
+    @property
+    def is_ready(self) -> bool:
+        return False
+
+    async def start(self) -> None:
+        return None
+
+    async def stop(self) -> None:
+        return None
+
+    async def take_health_screenshot(self) -> bytes:
+        raise BrowserError("browser_unavailable", "Browser stub unavailable.")
+
+
 def test_security_headers_and_health_probe_honesty(tmp_path: Path) -> None:
     store = MemoryStore(base_dir=tmp_path)
     settings = Settings(frontend_origins=("https://app.example.com",))
-    app = create_app(settings=settings, store=store)
+    app = create_app(settings=settings, store=store, browser=_UnavailableBrowserStub())
 
     assert store.try_acquire_slot("job-1") is True
     with TestClient(app) as client:
-        res = client.get("/health?probe=true")
+        default_res = client.get("/health")
+        probe_res = client.get("/health?probe=true")
 
-    assert res.status_code == 200
-    assert res.headers["x-content-type-options"] == "nosniff"
-    assert res.headers["x-frame-options"] == "DENY"
-    assert res.headers["referrer-policy"] == "strict-origin-when-cross-origin"
-    assert "camera=()" in res.headers["permissions-policy"]
-    assert res.headers["content-security-policy"] == "default-src 'none'; frame-ancestors 'none'"
-    assert res.json()["browser_ready"] is False
-    assert res.json()["screenshot_ok"] is None
-    assert res.json()["busy"] is True
+    assert default_res.status_code == 200
+    assert default_res.headers["x-content-type-options"] == "nosniff"
+    assert default_res.headers["x-frame-options"] == "DENY"
+    assert default_res.headers["referrer-policy"] == "strict-origin-when-cross-origin"
+    assert "camera=()" in default_res.headers["permissions-policy"]
+    assert (
+        default_res.headers["content-security-policy"]
+        == "default-src 'none'; frame-ancestors 'none'"
+    )
+    assert default_res.json()["browser_ready"] is False
+    assert default_res.json()["screenshot_ok"] is None
+    assert default_res.json()["busy"] is True
+
+    assert probe_res.status_code == 503
+    assert probe_res.json()["error"]["code"] == "browser_unavailable"
     store.release_slot("job-1")
 
 
@@ -89,7 +114,10 @@ def test_cors_restricts_origins_and_rejects_wildcard() -> None:
     with pytest.raises(ValueError, match="wildcard"):
         Settings(frontend_origins=("*",))
 
-    app = create_app(settings=Settings(frontend_origins=("https://ui.example.com",)))
+    app = create_app(
+        settings=Settings(frontend_origins=("https://ui.example.com",)),
+        browser=_UnavailableBrowserStub(),
+    )
     with TestClient(app) as client:
         allowed = client.options(
             "/health",
@@ -114,7 +142,9 @@ def test_cors_restricts_origins_and_rejects_wildcard() -> None:
 def test_auth_code_legacy_alias_byok_and_secret_repr(tmp_path: Path) -> None:
     store = MemoryStore(base_dir=tmp_path)
     settings = Settings(access_code="correct-code")
-    app = create_app(settings=settings, store=store)
+    app = create_app(
+        settings=settings, store=store, browser=_UnavailableBrowserStub()
+    )
     _attach_test_probe_routes(app, store)
 
     ctx = AuthContext(mode="user_key", owner_hash="abc", gemma_key="super-secret-byok-key")
@@ -168,7 +198,11 @@ def test_auth_code_legacy_alias_byok_and_secret_repr(tmp_path: Path) -> None:
 
 def test_access_code_returns_503_when_server_unconfigured(tmp_path: Path) -> None:
     store = MemoryStore(base_dir=tmp_path)
-    app = create_app(settings=Settings(access_code=""), store=store)
+    app = create_app(
+        settings=Settings(access_code=""),
+        store=store,
+        browser=_UnavailableBrowserStub(),
+    )
     _attach_test_probe_routes(app, store)
 
     with TestClient(app) as client:
@@ -182,7 +216,9 @@ def test_access_code_returns_503_when_server_unconfigured(tmp_path: Path) -> Non
 def test_byok_https_enforcement_and_proxy_proto(tmp_path: Path) -> None:
     store = MemoryStore(base_dir=tmp_path)
     settings = Settings(require_https_for_byok=True, trust_proxy_headers=True)
-    app = create_app(settings=settings, store=store)
+    app = create_app(
+        settings=settings, store=store, browser=_UnavailableBrowserStub()
+    )
     _attach_test_probe_routes(app, store)
 
     with TestClient(app, base_url="http://api.example.com") as http_client:
@@ -226,7 +262,9 @@ def test_byok_https_enforcement_and_proxy_proto(tmp_path: Path) -> None:
 def test_ownership_isolation_404_scan_not_found_and_error_envelopes(tmp_path: Path) -> None:
     store = MemoryStore(base_dir=tmp_path)
     settings = Settings(access_code="server-code")
-    app = create_app(settings=settings, store=store)
+    app = create_app(
+        settings=settings, store=store, browser=_UnavailableBrowserStub()
+    )
     _attach_test_probe_routes(app, store)
 
     owner_hash = compute_owner_hash(store.owner_secret, "code", "server-code")
@@ -296,6 +334,7 @@ def test_rate_limiting_respects_trust_proxy_headers(tmp_path: Path) -> None:
     untrusted_app = create_app(
         settings=Settings(access_code="code", trust_proxy_headers=False),
         store=store,
+        browser=_UnavailableBrowserStub(),
         write_limiter=RateLimiter(max_requests=1, window_seconds=60),
     )
     _attach_test_probe_routes(untrusted_app, store)
@@ -318,6 +357,7 @@ def test_rate_limiting_respects_trust_proxy_headers(tmp_path: Path) -> None:
     trusted_app = create_app(
         settings=Settings(access_code="code", trust_proxy_headers=True),
         store=store,
+        browser=_UnavailableBrowserStub(),
         write_limiter=RateLimiter(max_requests=1, window_seconds=60),
     )
     _attach_test_probe_routes(trusted_app, store)

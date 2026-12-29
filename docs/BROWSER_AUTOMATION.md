@@ -15,32 +15,36 @@ Documents the Playwright Chromium implementation in `backend/app/browser/run.py`
 
 ---
 
-## 1. Playwright Runtime & Lifecycle
+## 1. Playwright Runtime & Lifecycle (Implemented — Phase 4)
 
-- **Class:** `BrowserManager` (`backend/app/browser/run.py`).
-- **Process Strategy:** Keeps **one headless Chromium browser process** alive across the server lifetime to minimize RAM usage, guarded by an `asyncio.Lock` during `start()`/`stop()`.
+- **Class:** `BrowserManager` (`backend/app/browser/run.py`), integrated into FastAPI's lifespan (`backend/app/main.py`).
+- **Process Strategy:** Keeps **one headless Chromium browser process** alive across the server lifetime to minimize RAM usage, guarded by an `asyncio.Lock` during idempotent `start()`/`stop()`.
+- **Readiness:** `is_ready` checks live `browser.is_connected()` (never merely a startup flag). Failed startup closes partial handles and leaves `browser_ready: false`.
 - **Launch Flags (`CHROMIUM_ARGS`):**
   `--no-sandbox`, `--disable-setuid-sandbox`, `--disable-dev-shm-usage`, `--disable-gpu`, `--disable-software-rasterizer`, `--disable-extensions`, `--disable-background-networking`, `--disable-background-timer-throttling`, `--disable-renderer-backgrounding`.
 - **Viewport:** Fixed `1280 × 720` (`VIEWPORT`).
-- **Health Probe:** `GET /health?probe=true` calls `take_health_screenshot()` rendering `<h1>UIAutopsy ready</h1>` and checking PNG byte length `> 0`.
+- **Health Probe:** `GET /health?probe=true` calls `take_health_screenshot()`, rendering local HTML (`<h1>UIAutopsy ready</h1>`) with zero external navigation and returning `503 browser_unavailable` / `503 browser_probe_failed` on failure.
 
-## 2. Browser Isolation & SSRF Interception
+## 2. Browser Isolation & SSRF Interception (Implemented — Phase 4)
 
-Every scan and every control attempt creates a **fresh `BrowserContext`** via `_new_safe_context()`, closed unconditionally in `finally`:
+Every operation creates a **fresh `BrowserContext`** via `_new_safe_context()` / `safe_context()`, closed unconditionally in `finally`:
 - `service_workers="block"`
 - `accept_downloads=True`
 - `ignore_https_errors=False`
 - `context.route("**/*", route_handler)`:
   - Allows `data`, `blob`, `about` schemes directly.
-  - Calls `validate_url(req_url, allow_local=self.allow_local)` on every other request (including redirects and XHR/fetch).
-  - Aborts blocked requests with `"blockedbyclient"` and records the URL in `blocked_urls`.
+  - Validates every other request URL (including subresources) via `asyncio.to_thread(validate_url, req_url, allow_local=self.allow_local)`.
+  - Uses `route.fetch(max_redirects=0)` to validate **every HTTP `3xx` redirect hop** (up to `MAX_REDIRECTS = 5`) before fulfilling — preventing Chromium from silently following redirects past `route.continue_()`. Strips cross-origin `Authorization`/`Cookie` headers on redirect.
+  - Aborts prohibited requests/redirects with `"blockedbyclient"` and records blocked counts without logging raw credentials or query strings.
 
-## 3. Website Navigation & Settle Strategy
+## 3. Website Navigation & Settle Strategy (Implemented — Phase 4)
 
-- `page.goto(safe_url, wait_until="domcontentloaded", timeout=25000)`.
-- `_wait_settle(page, max_ms=SETTLE_MAX_MS)` (`5000 ms` max after click, `2500 ms` after initial load, `2000 ms` after setup steps): waits briefly for `domcontentloaded` and network/DOM/animation quiescence without blocking indefinitely on streaming sites or long polling.
+- `BrowserManager.navigate_to()` validates the initial URL upfront via Phase 3 `validate_url()`, calls `page.goto(safe_url, wait_until="domcontentloaded", timeout=25000)`, maps timeouts/closed pages/blocked/network errors into structured `BrowserError` subclasses, and returns `NavigationResult`.
+- `_wait_settle(page, max_ms=SETTLE_MAX_MS)` enforces a bounded deadline (`5000 ms` default), waits briefly for DOM readiness / short `load` slice (`<= 1500 ms`) / two animation frames + capped settle buffer, and never waits indefinitely on `networkidle` (handles long-polling/streaming safely).
 
-## 4. Interactive Element Discovery & Pagination
+> **Phase 4 Scope Note:** Sections 1–3 above are implemented and verified in `backend/app/browser/run.py`. Sections 4–7 describe the target design for Phases 5–7 and are not yet implemented in this repository.
+
+## 4. Interactive Element Discovery & Pagination (Planned — Phase 5)
 
 Implemented in `backend/app/browser/collect.py`:
 - Evaluates `COLLECT_CONTROLS_JS` inside the page DOM to gather visible interactive elements (buttons, links, inputs, textareas, selects, ARIA interactive roles) with bounding box, accessible name, role, tag, `href`, `input_type`, `disabled`, and Playwright locator.
