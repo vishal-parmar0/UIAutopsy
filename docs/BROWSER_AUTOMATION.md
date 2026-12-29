@@ -42,15 +42,20 @@ Every operation creates a **fresh `BrowserContext`** via `_new_safe_context()` /
 - `BrowserManager.navigate_to()` validates the initial URL upfront via Phase 3 `validate_url()`, calls `page.goto(safe_url, wait_until="domcontentloaded", timeout=25000)`, maps timeouts/closed pages/blocked/network errors into structured `BrowserError` subclasses, and returns `NavigationResult`.
 - `_wait_settle(page, max_ms=SETTLE_MAX_MS)` enforces a bounded deadline (`5000 ms` default), waits briefly for DOM readiness / short `load` slice (`<= 1500 ms`) / two animation frames + capped settle buffer, and never waits indefinitely on `networkidle` (handles long-polling/streaming safely).
 
-> **Phase 4 Scope Note:** Sections 1–3 above are implemented and verified in `backend/app/browser/run.py`. Sections 4–7 describe the target design for Phases 5–7 and are not yet implemented in this repository.
+> **Phase 5 Scope Note:** Sections 1–4 above are implemented and verified (`backend/app/browser/run.py`, `backend/app/browser/collect.py`). Sections 5–7 describe the target design for Phases 6–7 and are not yet implemented in this repository.
 
-## 4. Interactive Element Discovery & Pagination (Planned — Phase 5)
+## 4. Interactive Element Discovery & Pagination (Implemented — Phase 5)
 
-Implemented in `backend/app/browser/collect.py`:
-- Evaluates `COLLECT_CONTROLS_JS` inside the page DOM to gather visible interactive elements (buttons, links, inputs, textareas, selects, ARIA interactive roles) with bounding box, accessible name, role, tag, `href`, `input_type`, `disabled`, and Playwright locator.
-- **Vertical Bands & Slices:** Supports `section` in `{"full", "top", "middle", "bottom"}` and captures up to `MAX_PAGE_SLICES = 3` viewport screenshots (`Top`, `Middle`, `Bottom`).
-- **Batching:** Returns at most `MAX_CONTROLS = 30` controls per batch starting at `batch_offset`.
-- **Out-of-range Offset Safety:** If `batch_offset >= total_available_controls` (when `> 0`), `parse_collected_controls()` wraps `batch_offset` back to `0` (`offset_reset=True`) and `run.py` attaches a user-visible warning so empty ranges like `17–16/16` cannot occur.
+Implemented in `backend/app/browser/collect.py` and exposed internally via `BrowserManager.scan_page()` and `collect_controls_from_page()` (no new HTTP scan endpoint mounted in Phase 5):
+- **Supported elements (`COLLECT_CONTROLS_JS`):** `button`, `a[href]`, `input` (excluding `type="hidden"`), `textarea`, `select`, and ARIA roles `button`, `link`, `checkbox`, `radio`, `switch`, `tab`, `menuitem`, `combobox`, `option`. Deduplicates matched DOM nodes via `Set`.
+- **Fields collected (`models.Control`):** `id` (1-indexed within batch), `tag`, `role`, `name` (whitespace-normalized, `<= 120` chars), `href`, `input_type`, `disabled` (preserved rather than excluded), document-absolute `box` (`x`, `y`, `w`, `h`), and deterministic CSS `locator`.
+- **Accessible name precedence:** `aria-label` → `aria-labelledby` → associated `<label>` (`el.labels`) → input `value` (`button`/`submit`/`reset`), `alt` (`image`), `placeholder`, `title`, `name` → element `innerText`/`textContent` → child `img[alt]` → `title`.
+- **Visibility rules:** Excludes `hidden`, `aria-hidden="true"`, ancestor/self `display: none`, `visibility: hidden`/`collapse`, zero client rects, and bounding boxes `< 4×4 px`. Off-screen elements remain eligible using document-absolute coordinates.
+- **Delayed client-side controls:** Single bounded `SCAN_SETTLE_MAX_MS = 2500` budget polling `COLLECT_CONTROLS_JS` until two consecutive quiet checks (`~250 ms` apart) — never waits on `networkidle`.
+- **Vertical sections:** `full` returns all eligible controls; `top`, `middle`, and `bottom` assign each element to exactly one disjoint vertical third using its vertical center `y + h/2` (no cross-section duplicates).
+- **Viewport slices:** `compute_slice_offsets()` captures at most `MAX_PAGE_SLICES = 3` viewport-only (`full_page=False`) PNG slices (`Top`, `Middle`, `Bottom`), restoring the original `(scrollX, scrollY)` in a `finally` block even on exception.
+- **Batch pagination & offset reset:** `MAX_CONTROLS = 30` per batch. When `batch_offset >= total_available_controls` (and `total_available_controls > 0`), resets `batch_offset` to `0`, sets `offset_reset=True`, and includes a clear `warning` (never produces empty ranges like `17–16/16`). Empty pages return `[]` with `offset_reset=False`.
+- **Known limitations:** Shadow DOM piercing and cross-origin `<iframe>` traversal are not implemented; `opacity: 0` elements with valid boxes are retained (to avoid hiding custom-styled inputs); `scan_page()` is internal until Phase 8 wires `/scan` and `/scans`.
 
 ## 5. Control Testing & Setup Steps
 

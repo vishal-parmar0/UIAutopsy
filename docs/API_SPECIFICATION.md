@@ -77,7 +77,7 @@ Common codes: `bad_input` (400), `bad_url` (400), `scan_not_found` (400/404), `u
 }
 ```
 - **Probe Errors (`?probe=true`):** `503 browser_unavailable` (Chromium not ready), `503 browser_probe_failed` (screenshot capture failed or returned empty bytes).
-- **Current Mounted Status:** Only `GET /health` is mounted through Phase 4; the remaining 10 endpoints below are planned for Phases 5–10.
+- **Current Mounted Status:** Only `GET /health` is mounted through Phase 5 (`BrowserManager.scan_page()` is an internal Python service in `backend/app/browser/`). The remaining 10 endpoints below are planned for Phases 6–10.
 
 ### 4.2 `POST /scan` (Sync) & 4.3 `POST /scans` (Async)
 - **Content-Type:** `multipart/form-data`
