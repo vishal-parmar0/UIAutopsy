@@ -1636,17 +1636,23 @@ def create_app(
 
             valid_cids = {r.control_id for r in audit.results}
             evidence_budget = max(0, 4 - len(model_images))
+            controls_by_id = {c.id: c for c in audit.controls}
             for res in selected_results:
                 plan = plans_by_id.get(res.control_id)
+                ctrl = controls_by_id.get(res.control_id)
                 issues.append(
                     {
                         "control_id": res.control_id,
-                        "name": res.control_name or f"Control #{res.control_id}",
-                        "role": res.control_role or "control",
+                        "name": res.control_name or (ctrl.name if ctrl else f"Control #{res.control_id}"),
+                        "role": res.control_role or (ctrl.role if ctrl else "control"),
+                        "locator": ctrl.locator if ctrl else "",
                         "status": res.status,
                         "decided_by": res.decided_by,
+                        "tries": res.tries,
+                        "clicked_real_control": True,
                         "reason": res.reason,
                         "expected_change": res.expected_change or (plan.expected_change if plan else ""),
+                        "actions_log": res.actions_log[:8],
                         "diffs": res.diffs[:8],
                         "errors": res.errors[:6],
                     }

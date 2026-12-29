@@ -161,3 +161,50 @@ def test_fixes_unavailable_returns_503(tmp_path: Path):
         data={"mode": "general", "note": "Why did button fail?"},
     )
     assert r.status_code == 503
+
+
+def test_fixes_single_unclear_forwards_click_proof_and_locator(tmp_path: Path):
+    fake = FakeGemma()
+    client, store = _make_client(tmp_path, fake)
+    aid = store.new_id()
+    c_file = Control(id=2, role="button", name="File", box={"x": 10, "y": 10, "w": 60, "h": 28}, locator="#file-menu")
+    audit = Audit(
+        id=aid,
+        url="https://example.com",
+        state="done",
+        done=1,
+        total=1,
+        message="0 of 1 tested controls passed.",
+        controls=[c_file],
+        plans=[Plan(control_id=2, expected_change="Opens File dropdown menu")],
+        results=[
+            Result(
+                control_id=2,
+                status="unclear",
+                decided_by="ai",
+                reason="Dropdown flickered open and closed immediately.",
+                tries=1,
+                control_name="File",
+                control_role="button",
+                actions_log=["Clicked button 'File'"],
+                diffs=["aria-expanded changed: false -> true -> false"],
+            )
+        ],
+        totals=AuditTotals(found=1, tested=1, skipped=0, works=0, broken=0, unclear=1, missing=0),
+    )
+    store.save_audit(AuditRecord(audit=audit, scan_id=store.new_id()))
+
+    r = client.post(
+        "/fixes",
+        headers={"X-Access-Password": "secret"},
+        data={"mode": "single", "audit_id": aid, "control_ids": "[2]"},
+    )
+    assert r.status_code == 200
+    issue = fake.calls[0]["issues"][0]
+    assert issue["control_id"] == 2
+    assert issue["status"] == "unclear"
+    assert issue["locator"] == "#file-menu"
+    assert issue["clicked_real_control"] is True
+    assert issue["tries"] == 1
+    assert issue["actions_log"] == ["Clicked button 'File'"]
+    assert issue["diffs"] == ["aria-expanded changed: false -> true -> false"]

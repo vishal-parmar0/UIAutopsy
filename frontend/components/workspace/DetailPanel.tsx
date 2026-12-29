@@ -14,7 +14,8 @@ import {
   IconRefresh,
   IconSpark,
 } from "@/components/Icons";
-import type { AuthCredentials, Control, FixResponse, Plan, Result, Step } from "@/lib/types";
+import { buildFixPrompt } from "@/lib/ReportExport";
+import type { Audit, AuthCredentials, Control, FixResponse, Plan, Result, Step } from "@/lib/types";
 import { StatusPill, type CardStatus } from "./ControlCardNode";
 import styles from "./workspace.module.css";
 
@@ -40,6 +41,7 @@ interface DetailPanelProps {
   onRetestControl: (controlId: number, expected: string, purpose: string, setupSteps?: Step[]) => void;
   auth: AuthCredentials | null;
   auditId: string | null;
+  audit?: Audit | null;
   fixData: FixResponse | null;
   fixLoading: boolean;
   fixError: string | null;
@@ -71,6 +73,7 @@ export function DetailPanel({
   onRetestControl,
   auth,
   auditId,
+  audit,
   fixData,
   fixLoading,
   fixError,
@@ -82,6 +85,9 @@ export function DetailPanel({
   onClose,
 }: DetailPanelProps) {
   const [expandedGroup, setExpandedGroup] = useState<number | null>(0);
+  useEffect(() => {
+    setExpandedGroup(0);
+  }, [control?.id, mode]);
   const currentExpected = expectedOverride || result?.expected_change || plan?.expected_change || "";
   const currentPurpose = purposeOverride || plan?.purpose || "";
   const currentSteps: Step[] = setupStepsOverride !== undefined ? setupStepsOverride : (plan?.setup_steps || []);
@@ -648,139 +654,218 @@ export function DetailPanel({
           </>
         )}
 
-        {(mode === "all_fix" || (mode === "control" && activeTab === "fix")) && (
-          <div className={styles.detailSection}>
-            {fixLoading && (
-              <div className={styles.detailNotice}>
-                <IconHourglass size={15} />
-                <span>
-                  Asking Gemma 4 for likely cause and fix prompt
-                  <LoadingDots />
-                </span>
-              </div>
-            )}
+        {(mode === "all_fix" || (mode === "control" && activeTab === "fix")) && (() => {
+          const targetLabel =
+            mode === "all_fix"
+              ? "all broken controls"
+              : control
+              ? `#${String(control.id).padStart(2, "0")} ${control.name}`
+              : "this control";
+          const evidencePrompt = audit
+            ? buildFixPrompt(audit, mode === "control" ? control?.id : undefined)
+            : null;
+          const evidencePromptCopyKey =
+            mode === "all_fix"
+              ? "evidence-prompt-all"
+              : `evidence-prompt-${control?.id ?? "none"}`;
+          const gemmaPromptCopyKey =
+            mode === "all_fix"
+              ? "fix-prompt-all"
+              : `fix-prompt-${control?.id ?? "none"}`;
+          const isUnclear = mode === "control" && result?.status === "unclear";
+          const askBtnLabel = isUnclear
+            ? "Ask Gemma 4 to analyse & write prompt"
+            : mode === "all_fix"
+            ? "Ask Gemma 4 for combined fix plan"
+            : `Ask Gemma 4 for ${control ? `#${String(control.id).padStart(2, "0")} fix` : "a fix"}`;
 
-            {fixError && (
-              <div className={styles.miniError} role="alert" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <span>{fixError}</span>
-                <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-                  <button
-                    type="button"
-                    className={`${styles.navBtn} ${styles.navBtnAmber}`}
-                    disabled={fixLoading}
-                    onClick={onAskFix}
-                  >
-                    <IconRefresh size={12} />
-                    Retry
-                  </button>
-                  {fixShowSampleLink && (
-                    <Link href="/sample" className={styles.sampleInlineLink}>
-                      View sample report →
-                    </Link>
-                  )}
+          return (
+            <div className={styles.detailSection} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <div className={styles.fixBlock}>
+                <div className={styles.detailLabel}>
+                  Target: {targetLabel}
                 </div>
+                {mode === "control" && result ? (
+                  <p className={styles.detailText}>
+                    {isUnclear ? (
+                      <>
+                        <strong>Real control clicked ({result.tries} {result.tries === 1 ? "try" : "tries"}):</strong>{" "}
+                        {result.reason}
+                      </>
+                    ) : (
+                      <>
+                        <strong>{result.status.toUpperCase()} ({result.decided_by === "ai" ? "Gemma 4 AI" : "Code check"}):</strong>{" "}
+                        {result.reason}
+                      </>
+                    )}
+                  </p>
+                ) : mode === "control" ? (
+                  <p className={styles.detailText}>
+                    This control has not been tested in an audit run yet. Run the audit first to capture real after-click behaviour.
+                  </p>
+                ) : null}
               </div>
-            )}
 
-            {!fixLoading && !fixData && !fixError && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <p className={styles.detailText}>
-                  Ask Gemma 4 to analyse this control&apos;s evidence and write a ready-to-copy fix prompt. You can also attach code files or screenshots in the bottom bar.
-                </p>
-                <button
-                  type="button"
-                  className={styles.scanPrimaryBtn}
-                  onClick={onAskFix}
-                >
-                  <IconSpark size={14} />
-                  Ask Gemma 4 for a fix
-                </button>
-              </div>
-            )}
-
-            {fixData && !fixLoading && (
-              <div className={styles.fixContent}>
-                {fixData.cause_is_guess && (
-                  <div className={styles.detailNotice}>
-                    <IconInfo size={14} />
-                    <span>No source code was attached, so the cause below is a guess based on visible behaviour only.</span>
-                  </div>
-                )}
-
-                <div className={styles.fixBlock}>
-                  <div className={styles.detailLabel}>Likely cause</div>
-                  <p className={styles.detailText}>{fixData.likely_cause}</p>
-                </div>
-
-                <div className={styles.fixBlock}>
-                  <div className={styles.detailLabel}>Suggested change</div>
-                  <p className={styles.detailText}>{fixData.suggested_change}</p>
-                </div>
-
-                {fixData.grouped_issues.length > 0 && (
-                  <div className={styles.fixBlock}>
-                    <div className={styles.detailLabel}>
-                      Grouped issues ({fixData.grouped_issues.length})
-                    </div>
-                    <div className={styles.groupList}>
-                      {fixData.grouped_issues.map((g, idx) => (
-                        <div key={idx} className={styles.groupCard}>
-                          <button
-                            type="button"
-                            className={styles.groupToggle}
-                            onClick={() => setExpandedGroup(expandedGroup === idx ? null : idx)}
-                          >
-                            <strong>{g.group_title}</strong>
-                            <span className={styles.mutedSmall}>
-                              {g.control_ids.length > 0
-                                ? `#${g.control_ids.join(", #")}`
-                                : "general"}
-                            </span>
-                          </button>
-                          {expandedGroup === idx && (
-                            <p className={styles.detailText} style={{ padding: "0 10px 10px" }}>
-                              {g.summary}
-                            </p>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                <div className={styles.fixBlock}>
-                  <div className={styles.promptHead}>
-                    <span className={styles.detailLabel}>Coding-agent fix prompt</span>
-                    <div style={{ display: "flex", gap: 6 }}>
-                      <button
-                        type="button"
-                        className={styles.navBtn}
-                        disabled={fixLoading}
-                        onClick={onAskFix}
-                        title="Generate a fresh Gemma 4 fix plan"
-                      >
-                        <IconRefresh size={12} />
-                        Regenerate
-                      </button>
-                      <button
-                        type="button"
-                        className={styles.navBtn}
-                        onClick={() => onCopyText(fixData.copy_prompt, "fix-prompt")}
-                      >
-                        <IconCopy size={12} />
-                        {copiedKey === "fix-prompt" ? "Copied!" : "Copy"}
-                      </button>
-                    </div>
-                  </div>
-                  <pre className={styles.promptPre}>{fixData.copy_prompt}</pre>
-                  <span className={styles.mutedSmall}>
-                    Generated by {fixData.model || "Gemma 4"}. Changes are never applied automatically — click Run again after you fix your app.
+              {fixLoading && (
+                <div className={styles.detailNotice}>
+                  <IconHourglass size={15} />
+                  <span>
+                    Asking Gemma 4 about {targetLabel}
+                    <LoadingDots />
                   </span>
                 </div>
-              </div>
-            )}
-          </div>
-        )}
+              )}
+
+              {fixError && (
+                <div className={styles.miniError} role="alert" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  <span>{fixError}</span>
+                  <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+                    <button
+                      type="button"
+                      className={`${styles.navBtn} ${styles.navBtnAmber}`}
+                      disabled={fixLoading}
+                      onClick={onAskFix}
+                    >
+                      <IconRefresh size={12} />
+                      Retry for {targetLabel}
+                    </button>
+                    {fixShowSampleLink && (
+                      <Link href="/sample" className={styles.sampleInlineLink}>
+                        View sample report →
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {!fixLoading && !fixData && !fixError && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  <p className={styles.detailText}>
+                    {isUnclear
+                      ? "Generate a Gemma 4 analysis & coding-agent prompt tailored specifically to this clicked control and its observed after-behaviour. You can also attach code files or screenshots in the bottom bar."
+                      : `Ask Gemma 4 to analyse ${targetLabel} and write a dedicated fix prompt. You can also attach code files or screenshots in the bottom bar.`}
+                  </p>
+                  <button
+                    type="button"
+                    className={styles.scanPrimaryBtn}
+                    onClick={onAskFix}
+                  >
+                    <IconSpark size={14} />
+                    {askBtnLabel}
+                  </button>
+                </div>
+              )}
+
+              {fixData && !fixLoading && (
+                <div className={styles.fixContent}>
+                  {fixData.cause_is_guess && (
+                    <div className={styles.detailNotice}>
+                      <IconInfo size={14} />
+                      <span>No source code was attached, so the cause below is a guess based on visible behaviour only.</span>
+                    </div>
+                  )}
+
+                  <div className={styles.fixBlock}>
+                    <div className={styles.detailLabel}>Likely cause ({targetLabel})</div>
+                    <p className={styles.detailText}>{fixData.likely_cause}</p>
+                  </div>
+
+                  <div className={styles.fixBlock}>
+                    <div className={styles.detailLabel}>Suggested change</div>
+                    <p className={styles.detailText}>{fixData.suggested_change}</p>
+                  </div>
+
+                  {fixData.grouped_issues.length > 0 && (
+                    <div className={styles.fixBlock}>
+                      <div className={styles.detailLabel}>
+                        Grouped issues ({fixData.grouped_issues.length})
+                      </div>
+                      <div className={styles.groupList}>
+                        {fixData.grouped_issues.map((g, idx) => (
+                          <div key={idx} className={styles.groupCard}>
+                            <button
+                              type="button"
+                              className={styles.groupToggle}
+                              onClick={() => setExpandedGroup(expandedGroup === idx ? null : idx)}
+                            >
+                              <strong>{g.group_title}</strong>
+                              <span className={styles.mutedSmall}>
+                                {g.control_ids.length > 0
+                                  ? `#${g.control_ids.join(", #")}`
+                                  : "general"}
+                              </span>
+                            </button>
+                            {expandedGroup === idx && (
+                              <p className={styles.detailText} style={{ padding: "0 10px 10px" }}>
+                                {g.summary}
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className={styles.fixBlock}>
+                    <div className={styles.promptHead}>
+                      <span className={styles.detailLabel}>Gemma 4 fix prompt</span>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        <button
+                          type="button"
+                          className={styles.navBtn}
+                          disabled={fixLoading}
+                          onClick={onAskFix}
+                          title="Generate a fresh Gemma 4 fix plan for this control"
+                        >
+                          <IconRefresh size={12} />
+                          Regenerate
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.navBtn}
+                          onClick={() => onCopyText(fixData.copy_prompt, gemmaPromptCopyKey)}
+                        >
+                          <IconCopy size={12} />
+                          {copiedKey === gemmaPromptCopyKey ? "Copied!" : "Copy"}
+                        </button>
+                      </div>
+                    </div>
+                    <pre className={styles.promptPre}>{fixData.copy_prompt}</pre>
+                    <span className={styles.mutedSmall}>
+                      Generated by {fixData.model || "Gemma 4"}. Changes are never applied automatically — click Run again after you fix your app.
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {evidencePrompt && (mode === "all_fix" || Boolean(result)) && (
+                <div className={styles.fixBlock}>
+                  <div className={styles.promptHead}>
+                    <span className={styles.detailLabel}>
+                      {isUnclear
+                        ? "Observed-behaviour review prompt (instant)"
+                        : mode === "all_fix"
+                        ? "All broken & unclear prompt (instant)"
+                        : "Evidence-based prompt (instant)"}
+                    </span>
+                    <button
+                      type="button"
+                      className={styles.navBtn}
+                      onClick={() => onCopyText(evidencePrompt, evidencePromptCopyKey)}
+                    >
+                      <IconCopy size={12} />
+                      {copiedKey === evidencePromptCopyKey ? "Copied!" : "Copy"}
+                    </button>
+                  </div>
+                  <pre className={styles.promptPre}>{evidencePrompt}</pre>
+                  <span className={styles.mutedSmall}>
+                    Built directly from this control&apos;s real Playwright clicks, measured DOM diffs, and audit verdict — available even while Gemma 4 is overloaded.
+                  </span>
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </div>
     </aside>
   );

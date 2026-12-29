@@ -9,35 +9,86 @@ function escapeHtml(value: string): string {
     .replaceAll("'", "&#39;");
 }
 
+function formatControlPromptBlock(audit: Audit, r: Audit["results"][number], prefix: string): string[] {
+  const ctrl = audit.controls.find((c) => c.id === r.control_id);
+  const name = r.control_name || ctrl?.name || "Unnamed";
+  const role = r.control_role || ctrl?.role || "control";
+  const locator = ctrl?.locator ? ` [locator: ${ctrl.locator}]` : "";
+  const decided = r.decided_by === "code" ? "Code check" : "AI judgement (Gemma 4)";
+  const triesLabel = `${r.tries} ${r.tries === 1 ? "try" : "tries"}`;
+  const lines: string[] = [
+    `${prefix}Control #${r.control_id} (${role}: "${name}")${locator} — ${r.status.toUpperCase()}`,
+    `   - Verified real & clicked: Yes (${triesLabel}, evaluated by ${decided})`,
+    `   - Expected behaviour: ${r.expected_change || "Produce visible matching behaviour"}`,
+    `   - Observed after-click behaviour: ${r.reason}`,
+  ];
+  if (r.actions_log && r.actions_log.length > 0) {
+    lines.push(`   - Actions executed: ${r.actions_log.slice(0, 6).join(" -> ")}`);
+  }
+  if (r.diffs && r.diffs.length > 0) {
+    lines.push(`   - Measured DOM/state changes: ${r.diffs.slice(0, 6).join(" | ")}`);
+  }
+  if (r.errors && r.errors.length > 0) {
+    lines.push(`   - Console/page errors: ${r.errors.slice(0, 4).join(" | ")}`);
+  }
+  return lines;
+}
+
 export function buildFixPrompt(audit: Audit, singleControlId?: number): string {
-  const targetBroken =
-    singleControlId !== undefined
-      ? audit.results.filter((r) => r.control_id === singleControlId)
-      : audit.results.filter((r) => r.status === "broken");
-  const missing = singleControlId !== undefined ? [] : audit.missing || [];
+  if (singleControlId !== undefined) {
+    const match = audit.results.find((r) => r.control_id === singleControlId);
+    const ctrl = audit.controls.find((c) => c.id === singleControlId);
+    if (!match) {
+      return [
+        `Review control #${singleControlId} ("${ctrl?.name || "Unnamed"}"${ctrl?.locator ? `, locator: ${ctrl.locator}` : ""}) on ${audit.url}.`,
+        "This control has not been executed in the current audit run yet. Run the audit first to capture before/after behaviour.",
+      ].join("\n");
+    }
+
+    const intro =
+      match.status === "unclear"
+        ? `Review the UNCLEAR control #${match.control_id} ("${match.control_name || ctrl?.name || "Unnamed"}") found by UIAutopsy on ${audit.url}:`
+        : match.status === "broken"
+        ? `Fix the BROKEN control #${match.control_id} ("${match.control_name || ctrl?.name || "Unnamed"}") found by UIAutopsy on ${audit.url}:`
+        : `Verify the behaviour of control #${match.control_id} ("${match.control_name || ctrl?.name || "Unnamed"}") found by UIAutopsy on ${audit.url}:`;
+
+    const action =
+      match.status === "unclear"
+        ? "This is a real visible control and UIAutopsy clicked/interacted with it, but its after-click behaviour needs review. Please inspect the handler and confirm whether the observed outcome matches the intended UX (or fix any missing/ambiguous feedback), then tell me how to re-test."
+        : match.status === "broken"
+        ? "Please fix this specific control without changing unrelated visual design, then tell me how to re-test."
+        : "This control showed an observable response. Double-check edge cases (accessibility, error states, and repeat clicks) and confirm nothing regressed.";
+
+    return [intro, "", ...formatControlPromptBlock(audit, match, ""), "", action].join("\n");
+  }
+
+  const targetBroken = audit.results.filter((r) => r.status === "broken");
+  const targetUnclear = audit.results.filter((r) => r.status === "unclear");
+  const missing = audit.missing || [];
 
   const lines: string[] = [
-    `Fix the broken UI controls found by UIAutopsy on ${audit.url}:`,
+    `Review and fix UI controls found by UIAutopsy on ${audit.url}:`,
+    `Summary: ${audit.totals.works} of ${audit.totals.tested} tested controls passed (${audit.totals.broken} broken, ${audit.totals.unclear} unclear, ${audit.totals.skipped} skipped).`,
     "",
   ];
 
-  if (targetBroken.length === 0 && missing.length === 0) {
-    lines.push("No controls were marked Broken in this run.");
-    lines.push(
-      `Summary: ${audit.totals.works} of ${audit.totals.tested} tested controls passed (${audit.totals.unclear} unclear).`
-    );
+  if (targetBroken.length === 0 && targetUnclear.length === 0 && missing.length === 0) {
+    lines.push("No controls were marked Broken or Unclear in this run.");
     return lines.join("\n");
   }
 
   if (targetBroken.length > 0) {
     lines.push("Broken controls:");
     targetBroken.forEach((r, idx) => {
-      lines.push(
-        `${idx + 1}. Control #${r.control_id} (${r.control_role || "control"}: "${r.control_name || "Unnamed"}")`,
-        `   - Expected: ${r.expected_change || "Produce visible matching behavior"}`,
-        `   - Failure: ${r.reason}`,
-        `   - Decided by: ${r.decided_by === "code" ? "Code check" : "AI judgement"} (${r.tries} ${r.tries === 1 ? "try" : "tries"})`
-      );
+      lines.push(...formatControlPromptBlock(audit, r, `${idx + 1}. `));
+    });
+    lines.push("");
+  }
+
+  if (targetUnclear.length > 0) {
+    lines.push("Unclear controls (real controls clicked — review observed after-behaviour):");
+    targetUnclear.forEach((r, idx) => {
+      lines.push(...formatControlPromptBlock(audit, r, `${idx + 1}. `));
     });
     lines.push("");
   }
@@ -48,7 +99,7 @@ export function buildFixPrompt(audit: Audit, singleControlId?: number): string {
     lines.push("");
   }
 
-  lines.push("Please fix each issue without changing the visual design, then tell me how to re-test.");
+  lines.push("Please address each listed control distinctly without changing the visual design, then tell me how to re-test.");
   return lines.join("\n");
 }
 

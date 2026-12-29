@@ -276,9 +276,10 @@ function AuditWorkspaceInner() {
   const [promptNote, setPromptNote] = useState("");
   const [attachedImages, setAttachedImages] = useState<File[]>([]);
   const [attachedCode, setAttachedCode] = useState<File[]>([]);
-  const [fixLoading, setFixLoading] = useState(false);
-  const [fixError, setFixError] = useState<string | null>(null);
-  const [fixErrorShowSample, setFixErrorShowSample] = useState(false);
+  const [fixLoadingMap, setFixLoadingMap] = useState<Record<string, boolean>>({});
+  const [fixErrorMap, setFixErrorMap] = useState<
+    Record<string, { message: string; showSample: boolean }>
+  >({});
   const [fixCache, setFixCache] = useState<Record<string, FixResponse>>({});
   const [chatMessages, setChatMessages] = useState<ChatTurn[]>([]);
   const [chatOpen, setChatOpen] = useState(false);
@@ -783,10 +784,10 @@ function AuditWorkspaceInner() {
         setActiveControlId(id);
         setActiveMissingLabel(null);
         setPanelMode("control");
-        setDetailTab((prev) => (prev === "fix" && fixCache[`c-${id}`] ? "fix" : "overview"));
+        setDetailTab((prev) => (prev === "fix" ? "fix" : "overview"));
       }
     },
-    [fixCache]
+    []
   );
 
   const handleCopyText = useCallback(
@@ -848,8 +849,8 @@ function AuditWorkspaceInner() {
     setActiveControlId(null);
     setActiveMissingLabel(null);
     setFixCache({});
-    setFixError(null);
-    setFixErrorShowSample(false);
+    setFixLoadingMap({});
+    setFixErrorMap({});
     setDrawer(null);
     setSidebarTab("canvas");
     setScreen("new");
@@ -887,9 +888,6 @@ function AuditWorkspaceInner() {
 
   const runGemmaFixWithAuth = useCallback(
     async (creds: AuthCredentials, mode: FixMode, targetIds: number[], overrideNote?: string) => {
-      setFixError(null);
-      setFixErrorShowSample(false);
-
       const noteToSend = (overrideNote ?? promptNote).trim();
       const cacheKey =
         mode === "all_broken"
@@ -897,6 +895,13 @@ function AuditWorkspaceInner() {
           : targetIds.length === 1
           ? `c-${targetIds[0]}`
           : "general";
+
+      setFixErrorMap((prev) => {
+        if (!prev[cacheKey]) return prev;
+        const next = { ...prev };
+        delete next[cacheKey];
+        return next;
+      });
 
       if (mode === "all_broken" || mode === "general" || targetIds.length !== 1) {
         setPanelMode("all_fix");
@@ -906,7 +911,7 @@ function AuditWorkspaceInner() {
         setDetailTab("fix");
       }
 
-      setFixLoading(true);
+      setFixLoadingMap((prev) => ({ ...prev, [cacheKey]: true }));
       try {
         const data = await requestGemmaFix({
           auth: creds,
@@ -931,16 +936,21 @@ function AuditWorkspaceInner() {
       } catch (err) {
         if (err instanceof ApiError) {
           if (err.code === "owner_mismatch") {
-            setFixError(null);
-            setFixErrorShowSample(false);
+            setFixErrorMap((prev) => {
+              const next = { ...prev };
+              delete next[cacheKey];
+              return next;
+            });
             if (mode === "all_broken" || mode === "general" || targetIds.length !== 1) {
               setPanelMode(null);
             }
             reportError(err.message, false, true);
           } else {
             const showSample = shouldShowSampleLink(err.code, err.status);
-            setFixError(err.message);
-            setFixErrorShowSample(showSample);
+            setFixErrorMap((prev) => ({
+              ...prev,
+              [cacheKey]: { message: err.message, showSample },
+            }));
             if (err.code === "wrong_code" || err.code === "invalid_key") {
               setAuth(null);
               setAccessModalMode(err.code === "invalid_key" ? "user_key" : "code");
@@ -951,13 +961,16 @@ function AuditWorkspaceInner() {
             }
           }
         } else {
-          setFixError("Could not reach Gemma 4 fix endpoint.");
+          setFixErrorMap((prev) => ({
+            ...prev,
+            [cacheKey]: { message: "Could not reach Gemma 4 fix endpoint.", showSample: false },
+          }));
         }
       } finally {
-        setFixLoading(false);
+        setFixLoadingMap((prev) => ({ ...prev, [cacheKey]: false }));
       }
     },
-    [promptNote, audit, attachedImages, attachedCode]
+    [promptNote, audit, attachedImages, attachedCode, reportError]
   );
 
   const runGemmaFix = useCallback(
@@ -1688,12 +1701,25 @@ function AuditWorkspaceInner() {
       ? { label: "Ready", kind: "ready" }
       : { label: "Connecting...", kind: "running" };
 
+  const activeFixKey =
+    panelMode === "all_fix"
+      ? "all_broken"
+      : activeControlId !== null
+      ? `c-${activeControlId}`
+      : null;
+
   const activeFixData =
     panelMode === "all_fix"
       ? fixCache["all_broken"] || fixCache["general"] || null
       : activeControlId !== null
       ? fixCache[`c-${activeControlId}`] || null
       : null;
+
+  const activeFixLoading = activeFixKey ? Boolean(fixLoadingMap[activeFixKey]) : false;
+  const activeFixError = activeFixKey ? fixErrorMap[activeFixKey]?.message || null : null;
+  const activeFixErrorShowSample = activeFixKey
+    ? Boolean(fixErrorMap[activeFixKey]?.showSample)
+    : false;
 
   const fixSelectedCount =
     activeControlId !== null ? 1 : screen === "review" ? selectedIds.size : selectedIds.size;
@@ -2346,7 +2372,7 @@ function AuditWorkspaceInner() {
             onRemoveCode={(idx) => setAttachedCode((prev) => prev.filter((_, i) => i !== idx))}
             selectedCount={fixSelectedCount}
             brokenCount={brokenControlIds.length}
-            busy={fixLoading}
+            busy={activeFixLoading}
             panelOpen={Boolean(panelMode)}
             chatMessages={chatMessages}
             chatOpen={chatOpen}
@@ -2362,7 +2388,6 @@ function AuditWorkspaceInner() {
                 return;
               }
               if (ids.length === 1 && fixCache[`c-${ids[0]}`]) {
-                setFixError(null);
                 setActiveControlId(ids[0]);
                 setPanelMode("control");
                 setDetailTab("fix");
@@ -2373,7 +2398,6 @@ function AuditWorkspaceInner() {
             onFixAllBroken={() => {
               if (brokenControlIds.length === 0) return;
               if (fixCache["all_broken"]) {
-                setFixError(null);
                 setPanelMode("all_fix");
                 return;
               }
@@ -2381,7 +2405,6 @@ function AuditWorkspaceInner() {
             }}
             hasSavedFixPlan={Boolean(fixCache["all_broken"]) && panelMode !== "all_fix"}
             onViewFixPlan={() => {
-              setFixError(null);
               setPanelMode("all_fix");
             }}
             onStartAudit={screen === "review" || (screen === "report" && Boolean(scan)) ? handleStartAudit : undefined}
@@ -2412,10 +2435,11 @@ function AuditWorkspaceInner() {
               onRetestControl={handleRetestControl}
               auth={auth}
               auditId={audit?.id || null}
+              audit={audit}
               fixData={activeFixData}
-              fixLoading={fixLoading}
-              fixError={fixError}
-              fixShowSampleLink={fixErrorShowSample}
+              fixLoading={activeFixLoading}
+              fixError={activeFixError}
+              fixShowSampleLink={activeFixErrorShowSample}
               onAskFix={() => {
                 if (panelMode === "all_fix") runGemmaFix("all_broken", brokenControlIds);
                 else if (activeControlId !== null) runGemmaFix("single", [activeControlId]);
@@ -2425,7 +2449,6 @@ function AuditWorkspaceInner() {
               onEnlarge={setLightboxSrc}
               onClose={() => {
                 setPanelMode(null);
-                setFixError(null);
               }}
             />
           )}
@@ -2471,9 +2494,10 @@ function AuditWorkspaceInner() {
                           setScan(null);
                           setUrl(entry.url);
                           setFixCache(entry.fixCache || {});
+                          setFixLoadingMap({});
+                          setFixErrorMap({});
                           setSelectedIds(new Set(entry.audit.results.map((r) => r.control_id)));
                           setPanelMode(null);
-                          setFixError(null);
                           setFilter("all");
                           setScreen("report");
                           setDrawer(null);
