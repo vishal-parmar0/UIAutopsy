@@ -77,7 +77,9 @@ Common codes: `bad_input` (400), `bad_url` (400), `scan_not_found` (400/404), `u
 }
 ```
 - **Probe Errors (`?probe=true`):** `503 browser_unavailable` (Chromium not ready), `503 browser_probe_failed` (screenshot capture failed or returned empty bytes).
-- **Current Mounted Status:** Only `GET /health` is mounted through Phase 5 (`BrowserManager.scan_page()` is an internal Python service in `backend/app/browser/`). The remaining 10 endpoints below are planned for Phases 6–10.
+- **Current Mounted Status (Through Phase 7):** `9` routes are mounted — `GET /health`, `POST /scan`, `POST /scans`, `GET /scans/{scan_id}`, `POST /audits`, `GET /audits/{audit_id}`, `POST /audits/{audit_id}/cancel`, `POST /audits/{audit_id}/retest`, and `GET /audits/{run_id}/images/{name}`. `POST /fixes` and `POST /chat` remain scheduled for Phase 10.
+- **Phase 0 Decision #3:** `scan_not_found` is standardized on HTTP `404` across `GET /scans/{scan_id}`, `POST /audits`, and `POST /audits/{audit_id}/retest`.
+- **Phase 6+7 Additions:** `AuditCreateRequest` and `ControlRetestRequest` accept `analyze_with_ai: bool = true`. `AuditTotals` adds `not_found`. `AuditResult` separates `deterministic_verdict` (`DeterministicVerdict`) and `ai_assessment` (`AIAssessment | null`) plus `needs_review`, `interaction_type`, `initial_url`, `final_url`, and `duration_ms`. `Audit` adds `ai_done`, `ai_total`, and `ai_stage`. `ScanResponse` adds `offset_reset`.
 
 ### 4.2 `POST /scan` (Sync) & 4.3 `POST /scans` (Async)
 - **Content-Type:** `multipart/form-data`

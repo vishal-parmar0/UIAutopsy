@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -29,9 +30,23 @@ from app.browser.collect import (
     compute_slice_offsets,
     parse_collected_controls,
 )
-from app.config import ALLOWED_SECTIONS, MAX_CONTROLS, MAX_PAGE_SLICES, SETTLE_MAX_MS
-from app.models import SectionType
-from app.security import ResolverFn, UrlValidationError, validate_url
+from app.browser.state import (
+    CAPTURE_STATE_JS,
+    compute_state_diff,
+    detect_idle_noise,
+    draw_control_outline,
+    redact_state_snapshot,
+)
+from app.config import (
+    ALLOWED_SECTIONS,
+    MAX_CONTROLS,
+    MAX_PAGE_SLICES,
+    MAX_SETUP_STEPS,
+    SETTLE_MAX_MS,
+)
+from app.judge.rules import is_destructive_or_payment_label
+from app.models import Control, SectionType, SetupStep
+from app.security import ResolverFn, UrlValidationError, redact_sensitive_text, validate_url
 
 logger = logging.getLogger("uiautopsy.browser")
 
@@ -41,6 +56,17 @@ SCAN_SETTLE_MAX_MS: int = 2_500
 MAX_REDIRECTS: int = 5
 ALLOWED_INLINE_SCHEMES: frozenset[str] = frozenset({"data", "blob", "about"})
 REDIRECT_STATUSES: frozenset[int] = frozenset({301, 302, 303, 307, 308})
+CONTROL_ACTION_TIMEOUT_MS: int = 5_000
+IDLE_SAMPLE_DELAY_MS: int = 450
+DEFAULT_SAMPLE_TEXT: str = "UIAutopsy test"
+_SENSITIVE_FIELD_RE = re.compile(
+    r"(?i)\b(password|passwd|passcode|otp|one[- ]time|cvv|cvc|card number|credit card|"
+    r"debit card|ssn|social security|bank account|routing number|pin code|secret key|api key)\b"
+)
+_SAFE_TEXT_INPUT_TYPES: frozenset[str] = frozenset(
+    {"text", "search", "email", "url", "tel", "number"}
+)
+_BLOCKED_INPUT_TYPES: frozenset[str] = frozenset({"password", "hidden", "file"})
 HEALTH_PROBE_HTML: str = "<!doctype html><html><head><title>UIAutopsy</title></head><body><h1>UIAutopsy ready</h1></body></html>"
 
 CHROMIUM_ARGS: tuple[str, ...] = (
@@ -106,6 +132,118 @@ class NavigationResult:
     status: int | None
     title: str
     blocked_requests: int
+
+
+@dataclass
+class ControlRunEvidence:
+    """Captured evidence from testing one control inside an isolated BrowserContext."""
+
+    control_id: int
+    control_name: str
+    control_role: str
+    locator: str
+    interaction_type: str = "none"
+    initial_url: str = ""
+    final_url: str = ""
+    box: dict[str, float] | None = None
+    duration_ms: int = 0
+    before_png: bytes | None = None
+    after_png: bytes | None = None
+    before_state: dict[str, object] = field(default_factory=dict)
+    after_state: dict[str, object] = field(default_factory=dict)
+    diffs: list[str] = field(default_factory=list)
+    setup_diffs: list[str] = field(default_factory=list)
+    actions: list[str] = field(default_factory=list)
+    console_errors: list[str] = field(default_factory=list)
+    page_errors: list[str] = field(default_factory=list)
+    dialogs: list[str] = field(default_factory=list)
+    downloads: list[str] = field(default_factory=list)
+    new_tabs: list[str] = field(default_factory=list)
+    network_requests: list[str] = field(default_factory=list)
+    blocked_request: bool = False
+    not_found: bool = False
+    unclear_reason: str = ""
+    error: str = ""
+    tries: int = 1
+    limitations: list[str] = field(default_factory=list)
+
+    def to_judge_dict(self) -> dict[str, object]:
+        """Convert to the dictionary contract consumed by classify_deterministic_evidence()."""
+        return {
+            "control_id": self.control_id,
+            "control_name": self.control_name,
+            "control_role": self.control_role,
+            "locator": self.locator,
+            "diffs": list(self.diffs),
+            "setup_diffs": list(self.setup_diffs),
+            "console_errors": list(self.console_errors),
+            "page_errors": list(self.page_errors),
+            "dialogs": list(self.dialogs),
+            "downloads": list(self.downloads),
+            "new_tabs": list(self.new_tabs),
+            "blocked_request": self.blocked_request,
+            "not_found": self.not_found,
+            "unclear_reason": self.unclear_reason,
+            "tries": self.tries,
+            "limitations": list(self.limitations),
+        }
+
+
+def _is_sensitive_control(control: Control) -> bool:
+    input_type = (control.input_type or "").strip().lower()
+    if input_type in _BLOCKED_INPUT_TYPES:
+        return True
+    combined = f"{control.name} {control.locator}".strip()
+    return bool(_SENSITIVE_FIELD_RE.search(combined))
+
+
+def _check_link_destination(base_url: str, href: str | None) -> tuple[bool, str]:
+    raw = (href or "").strip()
+    if not raw or raw.startswith("#"):
+        return True, ""
+    parsed_raw = urlsplit(raw)
+    scheme_raw = parsed_raw.scheme.lower()
+    if scheme_raw and scheme_raw not in {"http", "https"}:
+        label = raw[:80]
+        return False, f"Skipped non-web link ({scheme_raw}: {label})."
+    resolved = urljoin(base_url, raw)
+    parsed_resolved = urlsplit(resolved)
+    if parsed_resolved.scheme.lower() not in {"http", "https"}:
+        return False, f"Skipped unsupported link scheme ({parsed_resolved.scheme})."
+    base_netloc = urlsplit(base_url).netloc.lower()
+    dest_netloc = parsed_resolved.netloc.lower()
+    if dest_netloc and base_netloc and dest_netloc != base_netloc:
+        return (
+            False,
+            f"Skipped external link destination ({dest_netloc}) to avoid leaving target origin.",
+        )
+    return True, ""
+
+
+def _sample_value_for_control(control: Control, sample_text: str) -> str:
+    input_type = (control.input_type or "").strip().lower()
+    if input_type == "email":
+        return "audit@example.invalid"
+    if input_type == "url":
+        return "https://example.invalid"
+    if input_type == "number":
+        return "42"
+    if input_type == "tel":
+        return "5550100"
+    return sample_text
+
+
+def _strip_typed_form_diffs(diffs: list[str], typed_hints: list[str]) -> list[str]:
+    if not typed_hints:
+        return diffs
+    filtered: list[str] = []
+    for diff in diffs:
+        if diff.startswith("Form value "):
+            lowered = diff.lower()
+            if any(hint in lowered for hint in typed_hints):
+                continue
+        filtered.append(diff)
+    return filtered
 
 
 class BrowserManager:
@@ -652,6 +790,371 @@ class BrowserManager:
                 slices=slices,
                 blocked_requests=nav.blocked_requests,
             )
+
+    async def test_control_once(
+        self,
+        url: str,
+        control: Control,
+        *,
+        controls_by_id: dict[int, Control] | None = None,
+        setup_steps: list[SetupStep] | None = None,
+        sample_text: str = DEFAULT_SAMPLE_TEXT,
+        timeout_ms: int = NAVIGATION_TIMEOUT_MS,
+        settle_max_ms: int = SCAN_SETTLE_MAX_MS,
+        idle_sample_ms: int = IDLE_SAMPLE_DELAY_MS,
+        action_timeout_ms: int = CONTROL_ACTION_TIMEOUT_MS,
+    ) -> ControlRunEvidence:
+        """Safely interact with one control in a fresh isolated SSRF-guarded BrowserContext."""
+        started = time.monotonic()
+        evidence = ControlRunEvidence(
+            control_id=control.id,
+            control_name=control.name,
+            control_role=control.role,
+            locator=control.locator,
+            initial_url=url,
+            final_url=url,
+        )
+
+        # Always validate target URL before applying pre-flight skips.
+        try:
+            safe_url = await self._validate_request_url(url)
+        except UrlValidationError as exc:
+            raise BrowserNavigationError("bad_url", str(exc)) from exc
+        evidence.initial_url = safe_url
+        evidence.final_url = safe_url
+
+        # Safe interaction policies (never interact with disabled, sensitive, destructive, or external targets).
+        if control.disabled:
+            evidence.unclear_reason = "Control is disabled and cannot be interacted with."
+            evidence.limitations.append("Disabled controls are intentionally not clicked.")
+            evidence.duration_ms = int((time.monotonic() - started) * 1000)
+            return evidence
+
+        if _is_sensitive_control(control):
+            evidence.unclear_reason = (
+                "Skipped sensitive input field to avoid collecting credentials or personal data."
+            )
+            evidence.limitations.append("Password, file, OTP, and payment fields are never exercised.")
+            evidence.duration_ms = int((time.monotonic() - started) * 1000)
+            return evidence
+
+        if is_destructive_or_payment_label(control.name, control.role):
+            evidence.unclear_reason = (
+                "Skipped potentially destructive, account-closing, or payment action for safety."
+            )
+            evidence.limitations.append("Irreversible and financial actions are blocked by policy.")
+            evidence.duration_ms = int((time.monotonic() - started) * 1000)
+            return evidence
+
+        if control.tag == "a":
+            safe_link, link_note = _check_link_destination(safe_url, control.href)
+            if not safe_link:
+                evidence.unclear_reason = link_note
+                evidence.limitations.append("Intended destination recorded without following unsafe link.")
+                evidence.duration_ms = int((time.monotonic() - started) * 1000)
+                return evidence
+
+        async with self.safe_context() as (context, guard):
+            page = await context.new_page()
+            pending_tasks: set[asyncio.Task[None]] = set()
+            recording_events = False
+
+            def _spawn(coro) -> None:
+                task: asyncio.Task[None] = asyncio.create_task(coro)
+                pending_tasks.add(task)
+                task.add_done_callback(pending_tasks.discard)
+
+            async def _handle_dialog(dialog) -> None:
+                if recording_events:
+                    msg = redact_sensitive_text(str(dialog.message or "")[:120])
+                    evidence.dialogs.append(f"{dialog.type}: {msg}" if msg else str(dialog.type))
+                try:
+                    await dialog.dismiss()
+                except PlaywrightError:
+                    pass
+
+            async def _handle_download(download) -> None:
+                if recording_events:
+                    fname = redact_sensitive_text(str(download.suggested_filename or "file")[:120])
+                    evidence.downloads.append(fname)
+                try:
+                    await download.cancel()
+                except PlaywrightError:
+                    pass
+
+            async def _handle_popup(new_page: Page) -> None:
+                if new_page is page:
+                    return
+                if recording_events:
+                    tab_url = redact_sensitive_text(str(new_page.url or "about:blank")[:160])
+                    evidence.new_tabs.append(tab_url)
+                try:
+                    await new_page.close()
+                except PlaywrightError:
+                    pass
+
+            page.on("dialog", lambda d: _spawn(_handle_dialog(d)))
+            page.on("download", lambda dl: _spawn(_handle_download(dl)))
+            context.on("page", lambda p: _spawn(_handle_popup(p)))
+
+            def _on_console(msg) -> None:
+                if recording_events and msg.type == "error":
+                    evidence.console_errors.append(redact_sensitive_text(str(msg.text or "")[:200]))
+
+            def _on_pageerror(err) -> None:
+                if recording_events:
+                    evidence.page_errors.append(redact_sensitive_text(str(err)[:200]))
+
+            def _on_request(req) -> None:
+                if recording_events and req.resource_type in {"fetch", "xhr"}:
+                    path = urlsplit(req.url).path or "/"
+                    evidence.network_requests.append(f"{req.method} {path[:120]}")
+
+            page.on("console", _on_console)
+            page.on("pageerror", _on_pageerror)
+            page.on("request", _on_request)
+
+            try:
+                nav = await self.navigate_to(
+                    page,
+                    safe_url,
+                    guard=guard,
+                    timeout_ms=timeout_ms,
+                    settle=True,
+                    settle_max_ms=min(settle_max_ms, 2_500),
+                )
+                evidence.initial_url = nav.final_url
+                evidence.final_url = nav.final_url
+
+                # Execute optional safe setup steps before capturing idle noise & interaction evidence.
+                steps_to_run = (setup_steps or [])[:MAX_SETUP_STEPS]
+                if steps_to_run and controls_by_id:
+                    pre_setup_state = redact_state_snapshot(await page.evaluate(CAPTURE_STATE_JS))
+                    typed_hints: list[str] = []
+                    for step in steps_to_run:
+                        step_ctrl = controls_by_id.get(step.control_id)
+                        if step_ctrl is None or step_ctrl.disabled:
+                            continue
+                        if _is_sensitive_control(step_ctrl) or is_destructive_or_payment_label(
+                            step_ctrl.name, step_ctrl.role
+                        ):
+                            evidence.actions.append(f"Skipped unsafe setup step #{step.control_id}")
+                            continue
+                        step_loc = page.locator(step_ctrl.locator).first
+                        try:
+                            if await step_loc.count() == 0:
+                                continue
+                            if step.kind == "type":
+                                val = (step.text or _sample_value_for_control(step_ctrl, sample_text))[:120]
+                                await step_loc.fill(val, timeout=min(action_timeout_ms, 4_000))
+                                evidence.actions.append(f"Setup type #{step.control_id} ({step_ctrl.name})")
+                                if step_ctrl.name:
+                                    typed_hints.append(step_ctrl.name.lower())
+                                if step_ctrl.locator.startswith("#"):
+                                    typed_hints.append(step_ctrl.locator[1:].lower())
+                            else:
+                                await step_loc.click(timeout=min(action_timeout_ms, 4_000))
+                                evidence.actions.append(f"Setup click #{step.control_id} ({step_ctrl.name})")
+                        except PlaywrightError:
+                            evidence.actions.append(f"Setup step #{step.control_id} could not complete")
+                    await self._wait_settle(page, max_ms=min(settle_max_ms, 1_500))
+                    if not page.is_closed():
+                        post_setup_state = redact_state_snapshot(await page.evaluate(CAPTURE_STATE_JS))
+                        raw_setup_diffs = compute_state_diff(pre_setup_state, post_setup_state)
+                        evidence.setup_diffs = _strip_typed_form_diffs(raw_setup_diffs, typed_hints)
+
+                target = page.locator(control.locator).first
+                if await target.count() == 0:
+                    evidence.not_found = True
+                    evidence.duration_ms = int((time.monotonic() - started) * 1000)
+                    return evidence
+
+                # Measure spontaneous idle mutations so clocks/spinners don't trigger false "works" verdicts.
+                idle_a = redact_state_snapshot(await page.evaluate(CAPTURE_STATE_JS))
+                if idle_sample_ms > 0:
+                    await asyncio.sleep(idle_sample_ms / 1000.0)
+                idle_b = redact_state_snapshot(await page.evaluate(CAPTURE_STATE_JS))
+                noise = detect_idle_noise(idle_a, idle_b)
+                evidence.before_state = idle_b
+
+                try:
+                    await target.scroll_into_view_if_needed(timeout=2_500)
+                except PlaywrightError:
+                    pass
+
+                before_box: dict[str, float] | None = None
+                try:
+                    raw_box = await target.bounding_box(timeout=2_000)
+                    if raw_box:
+                        before_box = {
+                            "x": round(float(raw_box["x"]), 2),
+                            "y": round(float(raw_box["y"]), 2),
+                            "w": round(float(raw_box["width"]), 2),
+                            "h": round(float(raw_box["height"]), 2),
+                        }
+                except PlaywrightError:
+                    before_box = {
+                        "x": control.box.x,
+                        "y": control.box.y,
+                        "w": control.box.w,
+                        "h": control.box.h,
+                    }
+                evidence.box = before_box
+
+                before_raw = await page.screenshot(type="png", full_page=False)
+                evidence.before_png = draw_control_outline(before_raw, before_box, control.id)
+
+                blocked_before = guard.blocked_count
+                recording_events = True
+
+                # Dispatch safe interaction policy by control role / tag / input type.
+                try:
+                    if control.role in {"checkbox", "radio", "switch"}:
+                        evidence.interaction_type = "toggle"
+                        await target.click(timeout=action_timeout_ms)
+                        evidence.actions.append(f"Toggled {control.role} '{control.name}'")
+                    elif control.tag == "select":
+                        evidence.interaction_type = "select"
+                        options = await target.evaluate(
+                            """(el) => Array.from(el.options || []).map((o) => ({
+                                value: o.value,
+                                disabled: Boolean(o.disabled),
+                                selected: Boolean(o.selected)
+                            }))"""
+                        )
+                        alternate = next(
+                            (o["value"] for o in options if not o["disabled"] and not o["selected"]),
+                            None,
+                        )
+                        if alternate is None:
+                            evidence.unclear_reason = (
+                                "Select element has no alternate enabled option to test safely."
+                            )
+                            evidence.limitations.append("At least two enabled options are required to test selection.")
+                        else:
+                            await target.select_option(value=str(alternate), timeout=action_timeout_ms)
+                            evidence.actions.append(f"Selected alternate option in '{control.name}'")
+                    elif (
+                        control.role in {"textbox", "searchbox"}
+                        or control.tag == "textarea"
+                        or (
+                            control.tag == "input"
+                            and (control.input_type or "text").lower() in _SAFE_TEXT_INPUT_TYPES
+                        )
+                    ):
+                        evidence.interaction_type = "type"
+                        val = _sample_value_for_control(control, sample_text)
+                        await target.click(timeout=min(action_timeout_ms, 3_000))
+                        await target.fill(val, timeout=action_timeout_ms)
+                        evidence.actions.append(f"Typed safe test value into '{control.name}'")
+                    else:
+                        evidence.interaction_type = "click"
+                        await target.click(timeout=action_timeout_ms)
+                        evidence.actions.append(f"Clicked {control.role} '{control.name}'")
+                except PlaywrightTimeoutError:
+                    evidence.unclear_reason = (
+                        f"Timed out after {action_timeout_ms} ms while interacting with '{control.name}'."
+                    )
+                    evidence.limitations.append("Element may be obscured, animating, or unresponsive.")
+                except PlaywrightError as exc:
+                    msg = str(exc)
+                    if guard.blocked_count > blocked_before or "ERR_BLOCKED_BY_CLIENT" in msg:
+                        evidence.blocked_request = True
+                        evidence.unclear_reason = (
+                            "An outgoing request or redirect triggered by this control was blocked by SSRF security policy."
+                        )
+                        evidence.limitations.append("Blocked internal/private destinations are never contacted.")
+                    elif page.is_closed():
+                        evidence.unclear_reason = "Page closed unexpectedly during control interaction."
+                    else:
+                        evidence.unclear_reason = (
+                            f"Could not complete interaction on '{control.name}' safely."
+                        )
+                        evidence.limitations.append("Browser rejected or intercepted the interaction.")
+
+                # Allow post-interaction rendering and async event handlers to settle.
+                if pending_tasks:
+                    await asyncio.gather(*list(pending_tasks), return_exceptions=True)
+                await self._wait_settle(page, max_ms=min(settle_max_ms, 2_500))
+                if pending_tasks:
+                    await asyncio.gather(*list(pending_tasks), return_exceptions=True)
+
+                recording_events = False
+                evidence.blocked_request = guard.blocked_count > blocked_before
+
+                # Capture after state and screenshot safely (handle mid-navigation/closed pages).
+                if page.is_closed():
+                    evidence.final_url = guard.final_navigation_url or evidence.initial_url
+                    evidence.after_state = {"url": evidence.final_url}
+                else:
+                    after_state: dict[str, object] | None = None
+                    for attempt in range(2):
+                        try:
+                            after_state = redact_state_snapshot(await page.evaluate(CAPTURE_STATE_JS))
+                            break
+                        except PlaywrightError:
+                            if attempt == 0:
+                                await asyncio.sleep(0.2)
+                    if after_state is None:
+                        evidence.final_url = guard.final_navigation_url or page.url
+                        after_state = {"url": evidence.final_url}
+                    else:
+                        evidence.final_url = str(after_state.get("url") or guard.final_navigation_url or page.url)
+                    evidence.after_state = after_state
+
+                    after_box: dict[str, float] | None = before_box
+                    if evidence.final_url == evidence.initial_url:
+                        try:
+                            live_after = await target.bounding_box(timeout=1_500)
+                            if live_after:
+                                after_box = {
+                                    "x": round(float(live_after["x"]), 2),
+                                    "y": round(float(live_after["y"]), 2),
+                                    "w": round(float(live_after["width"]), 2),
+                                    "h": round(float(live_after["height"]), 2),
+                                }
+                        except PlaywrightError:
+                            after_box = before_box
+                    else:
+                        after_box = None
+
+                    try:
+                        after_raw = await page.screenshot(type="png", full_page=False)
+                        evidence.after_png = (
+                            draw_control_outline(after_raw, after_box, control.id)
+                            if after_box is not None
+                            else after_raw
+                        )
+                    except PlaywrightError:
+                        evidence.after_png = None
+
+                evidence.diffs = compute_state_diff(
+                    evidence.before_state,
+                    evidence.after_state,
+                    noise=noise,
+                    events={
+                        "dialogs": list(evidence.dialogs),
+                        "downloads": list(evidence.downloads),
+                        "new_tabs": list(evidence.new_tabs),
+                    },
+                )
+            except asyncio.CancelledError:
+                raise
+            except (BrowserError, UrlValidationError):
+                raise
+            except PlaywrightError as exc:
+                logger.warning("Unexpected Playwright error during control test (%s)", type(exc).__name__)
+                evidence.error = "Browser error occurred during isolated control test."
+                evidence.unclear_reason = evidence.unclear_reason or evidence.error
+            finally:
+                recording_events = False
+                for task in list(pending_tasks):
+                    task.cancel()
+                if pending_tasks:
+                    await asyncio.gather(*list(pending_tasks), return_exceptions=True)
+                evidence.duration_ms = int((time.monotonic() - started) * 1000)
+
+        return evidence
 
     async def take_health_screenshot(self) -> bytes:
         """Verify Chromium can create an isolated context and capture a PNG screenshot."""

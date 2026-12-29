@@ -1,4 +1,4 @@
-"""Pydantic v2 domain, request, and response schemas for UIAutopsy."""
+"""Pydantic v2 domain, request, and response schemas for UIAutopsy (Phases 3–7)."""
 
 from __future__ import annotations
 
@@ -15,8 +15,10 @@ from app.config import (
 
 SectionType = Literal["full", "top", "middle", "bottom"]
 JobState = Literal["queued", "running", "done", "failed"]
-VerdictStatus = Literal["works", "broken", "unclear", "missing"]
+VerdictStatus = Literal["works", "broken", "unclear", "not_found", "missing"]
 DecidedBy = Literal["ai", "code"]
+ConfidenceLevel = Literal["high", "medium", "low"]
+AIAssessmentStatus = Literal["completed", "unavailable", "error", "skipped"]
 FixMode = Literal["single", "all_broken", "general"]
 StepKind = Literal["click", "type"]
 ChatRole = Literal["user", "assistant"]
@@ -105,6 +107,7 @@ class ScanResponse(BaseModel):
     has_more_controls: bool = False
     controls: list[Control] = Field(default_factory=list)
     omitted_controls: int = Field(default=0, ge=0)
+    offset_reset: bool = False
     plans: list[Plan] = Field(default_factory=list)
     missing: list[MissingItem] = Field(default_factory=list)
     gemma_available: bool = False
@@ -138,6 +141,7 @@ class AuditCreateRequest(BaseModel):
     expected_overrides: dict[str, str] = Field(default_factory=dict)
     purpose_overrides: dict[str, str] = Field(default_factory=dict)
     setup_steps_overrides: dict[str, list[SetupStep]] = Field(default_factory=dict)
+    analyze_with_ai: bool = True
 
     @field_validator("control_ids")
     @classmethod
@@ -166,6 +170,37 @@ class ControlRetestRequest(BaseModel):
     purpose: str | None = Field(default=None, max_length=240)
     expected_change: str | None = Field(default=None, max_length=320)
     setup_steps: list[SetupStep] | None = Field(default=None, max_length=MAX_SETUP_STEPS)
+    analyze_with_ai: bool = True
+
+
+class DeterministicVerdict(BaseModel):
+    """Evidence-based deterministic verdict (never overwritten by AI)."""
+
+    status: VerdictStatus
+    decided_by: Literal["code"] = "code"
+    reason: str
+    evidence: list[str] = Field(default_factory=list)
+    confidence: ConfidenceLevel = "medium"
+    limitations: list[str] = Field(default_factory=list)
+
+
+class AIAssessment(BaseModel):
+    """Separate Gemma 4 assessment complementing (never replacing) deterministic_verdict."""
+
+    status: AIAssessmentStatus
+    model: str | None = None
+    explanation: str = ""
+    what_happened: str = ""
+    why_verdict: str = ""
+    potential_issue: str = ""
+    suggested_fix: str = ""
+    technical_guidance: str = ""
+    uncertainty: str = ""
+    agrees_with_deterministic: bool | None = None
+    suggested_status: VerdictStatus | None = None
+    disagreement_reason: str | None = None
+    error_code: str | None = None
+    error_message: str | None = None
 
 
 class AuditTotals(BaseModel):
@@ -175,6 +210,7 @@ class AuditTotals(BaseModel):
     works: int = Field(default=0, ge=0)
     broken: int = Field(default=0, ge=0)
     unclear: int = Field(default=0, ge=0)
+    not_found: int = Field(default=0, ge=0)
     missing: int = Field(default=0, ge=0)
 
 
@@ -183,6 +219,13 @@ class AuditResult(BaseModel):
     status: VerdictStatus
     decided_by: DecidedBy
     reason: str
+    deterministic_verdict: DeterministicVerdict
+    ai_assessment: AIAssessment | None = None
+    needs_review: bool = False
+    interaction_type: str = ""
+    initial_url: str = ""
+    final_url: str = ""
+    duration_ms: int = Field(default=0, ge=0)
     before_image: str | None = None
     after_image: str | None = None
     tries: int = Field(default=1, ge=1)
@@ -199,6 +242,9 @@ class Audit(BaseModel):
     state: JobState
     done: int = Field(default=0, ge=0)
     total: int = Field(default=0, ge=0)
+    ai_done: int = Field(default=0, ge=0)
+    ai_total: int = Field(default=0, ge=0)
+    ai_stage: str = ""
     message: str = ""
     results: list[AuditResult] = Field(default_factory=list)
     totals: AuditTotals = Field(default_factory=AuditTotals)

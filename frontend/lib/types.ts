@@ -5,8 +5,10 @@
 
 export type SectionType = "full" | "top" | "middle" | "bottom";
 export type JobState = "queued" | "running" | "done" | "failed";
-export type VerdictStatus = "works" | "broken" | "unclear" | "missing";
+export type VerdictStatus = "works" | "broken" | "unclear" | "not_found" | "missing";
 export type DecidedBy = "ai" | "code";
+export type ConfidenceLevel = "high" | "medium" | "low";
+export type AIAssessmentStatus = "completed" | "unavailable" | "error" | "skipped";
 export type FixMode = "single" | "all_broken" | "general";
 export type StepKind = "click" | "type";
 export type ChatRole = "user" | "assistant";
@@ -96,6 +98,7 @@ export interface ScanResponse {
   has_more_controls: boolean;
   controls: Control[];
   omitted_controls: number;
+  offset_reset?: boolean;
   plans: Plan[];
   missing: MissingItem[];
   gemma_available: boolean;
@@ -120,6 +123,7 @@ export interface AuditCreateRequest {
   expected_overrides?: Record<string, string>;
   purpose_overrides?: Record<string, string>;
   setup_steps_overrides?: Record<string, SetupStep[]>;
+  analyze_with_ai?: boolean;
 }
 
 export interface ControlRetestRequest {
@@ -127,6 +131,33 @@ export interface ControlRetestRequest {
   purpose?: string | null;
   expected_change?: string | null;
   setup_steps?: SetupStep[] | null;
+  analyze_with_ai?: boolean;
+}
+
+export interface DeterministicVerdict {
+  status: VerdictStatus;
+  decided_by: "code";
+  reason: string;
+  evidence: string[];
+  confidence: ConfidenceLevel;
+  limitations: string[];
+}
+
+export interface AIAssessment {
+  status: AIAssessmentStatus;
+  model: string | null;
+  explanation: string;
+  what_happened: string;
+  why_verdict: string;
+  potential_issue: string;
+  suggested_fix: string;
+  technical_guidance: string;
+  uncertainty: string;
+  agrees_with_deterministic: boolean | null;
+  suggested_status: VerdictStatus | null;
+  disagreement_reason: string | null;
+  error_code: string | null;
+  error_message: string | null;
 }
 
 export interface AuditTotals {
@@ -136,6 +167,7 @@ export interface AuditTotals {
   works: number;
   broken: number;
   unclear: number;
+  not_found: number;
   missing: number;
 }
 
@@ -144,6 +176,13 @@ export interface AuditResult {
   status: VerdictStatus;
   decided_by: DecidedBy;
   reason: string;
+  deterministic_verdict: DeterministicVerdict;
+  ai_assessment: AIAssessment | null;
+  needs_review: boolean;
+  interaction_type: string;
+  initial_url: string;
+  final_url: string;
+  duration_ms: number;
   before_image: string | null;
   after_image: string | null;
   tries: number;
@@ -160,6 +199,9 @@ export interface Audit {
   state: JobState;
   done: number;
   total: number;
+  ai_done: number;
+  ai_total: number;
+  ai_stage: string;
   message: string;
   results: AuditResult[];
   totals: AuditTotals;

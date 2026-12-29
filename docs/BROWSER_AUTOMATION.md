@@ -42,7 +42,7 @@ Every operation creates a **fresh `BrowserContext`** via `_new_safe_context()` /
 - `BrowserManager.navigate_to()` validates the initial URL upfront via Phase 3 `validate_url()`, calls `page.goto(safe_url, wait_until="domcontentloaded", timeout=25000)`, maps timeouts/closed pages/blocked/network errors into structured `BrowserError` subclasses, and returns `NavigationResult`.
 - `_wait_settle(page, max_ms=SETTLE_MAX_MS)` enforces a bounded deadline (`5000 ms` default), waits briefly for DOM readiness / short `load` slice (`<= 1500 ms`) / two animation frames + capped settle buffer, and never waits indefinitely on `networkidle` (handles long-polling/streaming safely).
 
-> **Phase 5 Scope Note:** Sections 1–4 above are implemented and verified (`backend/app/browser/run.py`, `backend/app/browser/collect.py`). Sections 5–7 describe the target design for Phases 6–7 and are not yet implemented in this repository.
+> **Phase 6 Status Note:** Sections 1–7 are implemented and verified (`backend/app/browser/run.py`, `collect.py`, `state.py`, `backend/app/judge/rules.py`, `verdict.py`, and `services/{scan_service,audit_service}.py`).
 
 ## 4. Interactive Element Discovery & Pagination (Implemented — Phase 5)
 
@@ -55,27 +55,27 @@ Implemented in `backend/app/browser/collect.py` and exposed internally via `Brow
 - **Vertical sections:** `full` returns all eligible controls; `top`, `middle`, and `bottom` assign each element to exactly one disjoint vertical third using its vertical center `y + h/2` (no cross-section duplicates).
 - **Viewport slices:** `compute_slice_offsets()` captures at most `MAX_PAGE_SLICES = 3` viewport-only (`full_page=False`) PNG slices (`Top`, `Middle`, `Bottom`), restoring the original `(scrollX, scrollY)` in a `finally` block even on exception.
 - **Batch pagination & offset reset:** `MAX_CONTROLS = 30` per batch. When `batch_offset >= total_available_controls` (and `total_available_controls > 0`), resets `batch_offset` to `0`, sets `offset_reset=True`, and includes a clear `warning` (never produces empty ranges like `17–16/16`). Empty pages return `[]` with `offset_reset=False`.
-- **Known limitations:** Shadow DOM piercing and cross-origin `<iframe>` traversal are not implemented; `opacity: 0` elements with valid boxes are retained (to avoid hiding custom-styled inputs); `scan_page()` is internal until Phase 8 wires `/scan` and `/scans`.
+- **Known limitations:** Shadow DOM piercing and cross-origin `<iframe>` traversal are not implemented; `opacity: 0` elements with valid boxes are retained (to avoid hiding custom-styled inputs); `scan_page()` is exposed via `POST /scan` and `POST /scans` (Phase 6).
 
-## 5. Control Testing & Setup Steps
+## 5. Control Testing & Setup Steps (Implemented — Phase 6)
 
-Implemented in `BrowserManager.test_control_once()`:
+Implemented in `BrowserManager.test_control_once()` (`backend/app/browser/run.py`):
 1. **Pre-flight Guards (before opening browser):**
-   - Validates URL (`validate_url()`).
-   - For `<a>` tags with non-`#` / non-`javascript:` `href`: blocks non-`http`/`https` schemes and cross-origin external hosts (`unclear_reason` returned without clicking).
-   - Returns `unclear_reason="Control is disabled."` if `control.disabled`.
-2. **Event Listeners:** Hooks `dialog` (auto-dismiss & log type+message), `download` (log suggested filename), `console` (`type == "error"`), `pageerror`, `request` (`fetch`/`xhr`), and `context.on("page")` (new tabs).
-3. **Optional Setup Steps (`0–6`):** Runs `_run_setup_steps()` before capturing `before_snap`:
-   - `scroll_into_view_if_needed(timeout=4000)`.
-   - `click` (`timeout=5000`) or `type` (`fill((text)[:120], timeout=5000)`).
-   - Waits `200 ms` per step, then `_wait_settle(max_ms=2000)`.
-   - Saves `setup_diffs` after stripping `"Form value "` edits on the typed field so a live filter triggered by typing is forwarded to Gemma 4 without excusing a genuinely dead Search button.
-4. **Idle-Noise Subtraction:** Captures DOM state twice `450 ms` apart (`idle_a`, `idle_b`) and runs `detect_idle_noise()` to ignore ticking clocks or auto-advancing carousels.
-5. **Action Execution:**
-   - Textboxes/searchboxes (`role in {"textbox", "searchbox"}` and `tag in {"input", "textarea"}`): `click` → `fill(sample_text)` → `press("Enter")`.
-   - Other controls: `click(timeout=5000)`.
-   - Intercepted pointer events (overlays) and timeouts produce descriptive `unclear_reason` messages.
-6. **Post-action Check:** If `len(blocked) > blocked_before`, flags `blocked_request=True` and sets `unclear_reason`.
+   - Validates target URL via `validate_url()`.
+   - Skips disabled controls (`unclear_reason`).
+   - Skips sensitive inputs (`password`, `file`, `hidden`, OTP, CVV, card/bank/SSN patterns).
+   - Skips clearly irreversible/financial labels via `is_destructive_or_payment_label()`. Generic item-row deletion (e.g., `"Delete Review design mockup"`) remains allowed inside isolated contexts.
+   - For `<a>` tags: records non-`http`/`https` schemes (`mailto:`, `tel:`, `javascript:`) and cross-origin external hosts in `unclear_reason` without navigating.
+2. **Event Listeners:** Hooks `dialog` (auto-dismiss & record), `download` (record suggested filename & cancel), `console` (`type == "error"`), `pageerror`, `request` (`fetch`/`xhr` path only), and `context.on("page")` (record new tab URL & close).
+3. **Optional Setup Steps (`0–6`):** Executes safe `click`/`type` setup steps before capturing `before_state`; strips typed `"Form value "` diffs so live filters remain visible in `setup_diffs`.
+4. **Idle-Noise Subtraction:** Captures DOM state twice `idle_sample_ms` apart (`450 ms` default) and runs `detect_idle_noise()` to ignore ticking clocks/UUIDs and spontaneous mutations.
+5. **Action Execution Policies:**
+   - `checkbox` / `radio` / `switch`: `click` (`interaction_type="toggle"`).
+   - `select`: picks first enabled non-selected option (`interaction_type="select"`).
+   - Safe text inputs (`text`, `search`, `email`, `url`, `tel`, `number`, `textarea`): `click` + `fill` with safe synthetic values (`"UIAutopsy test"`, `"audit@example.invalid"`, `"https://example.invalid"`, `"42"`, `"5550100"`) without auto-submitting forms (`interaction_type="type"`).
+   - `button`, same-origin `link`, ARIA interactive roles: `click(timeout=5000)` (`interaction_type="click"`).
+6. **Post-action Check:** Compares `guard.blocked_count` before/after to detect SSRF-blocked subresource requests or redirects (`blocked_request=True`). Isolated contexts always close in `finally`, including on `asyncio.CancelledError`.
+7. **2-Try Confirmation:** Silent zero-diff actionable controls repeat once in a fresh isolated context before being classified `broken`.
 
 ## 6. State-Difference Detection & Redaction
 

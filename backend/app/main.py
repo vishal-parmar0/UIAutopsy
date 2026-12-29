@@ -7,6 +7,8 @@ import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
+from typing import Any
+
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -20,11 +22,13 @@ from app.config import (
     load_settings,
 )
 from app.errors import register_exception_handlers
-from app.routers import health
+from app.gemma import default_gemma_factory
+from app.routers import audits, health, scans
 from app.security import RateLimiter
 from app.store import MemoryStore
 
 logger = logging.getLogger("uiautopsy")
+_UNSET: Any = object()
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -68,6 +72,7 @@ def create_app(
     browser: BrowserManager | None = None,
     write_limiter: RateLimiter | None = None,
     read_limiter: RateLimiter | None = None,
+    gemma_factory: Any = _UNSET,
 ) -> FastAPI:
     """Create and configure the FastAPI application instance."""
     resolved_settings = settings if settings is not None else load_settings()
@@ -101,6 +106,13 @@ def create_app(
         )
     )
 
+    resolved_gemma_factory = (
+        default_gemma_factory if gemma_factory is _UNSET else gemma_factory
+    )
+    scan_tasks: dict[str, asyncio.Task[None]] = {}
+    audit_tasks: dict[str, asyncio.Task[None]] = {}
+    cancelled_audits: set[str] = set()
+
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         application.state.settings = resolved_settings
@@ -108,6 +120,10 @@ def create_app(
         application.state.browser = resolved_browser
         application.state.write_limiter = resolved_write_limiter
         application.state.read_limiter = resolved_read_limiter
+        application.state.gemma_factory = resolved_gemma_factory
+        application.state.scan_tasks = scan_tasks
+        application.state.audit_tasks = audit_tasks
+        application.state.cancelled_audits = cancelled_audits
 
         try:
             await resolved_browser.start()
@@ -128,6 +144,12 @@ def create_app(
         try:
             yield
         finally:
+            for active_task in [*scan_tasks.values(), *audit_tasks.values()]:
+                if not active_task.done():
+                    active_task.cancel()
+            pending = [*scan_tasks.values(), *audit_tasks.values()]
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
             sweep_task.cancel()
             try:
                 await sweep_task
@@ -138,11 +160,10 @@ def create_app(
 
     application = FastAPI(
         title="UIAutopsy API",
-        version="0.4.0",
+        version="0.6.0",
         description=(
-            "Phase 4 backend foundation, security controls, and Playwright browser runtime. "
-            "Control discovery, testing, evidence management, Gemma 4 analysis, fix plans, "
-            "and chat are scheduled for Phases 5–10."
+            "UIAutopsy backend API with SSRF-hardened Playwright Chromium control testing, "
+            "deterministic state analysis, and Gemma 4 AI integration."
         ),
         lifespan=lifespan,
     )
@@ -151,6 +172,10 @@ def create_app(
     application.state.browser = resolved_browser
     application.state.write_limiter = resolved_write_limiter
     application.state.read_limiter = resolved_read_limiter
+    application.state.gemma_factory = resolved_gemma_factory
+    application.state.scan_tasks = scan_tasks
+    application.state.audit_tasks = audit_tasks
+    application.state.cancelled_audits = cancelled_audits
 
     application.add_middleware(SecurityHeadersMiddleware)
     application.add_middleware(
@@ -163,6 +188,8 @@ def create_app(
     register_exception_handlers(application)
 
     application.include_router(health.router)
+    application.include_router(scans.router)
+    application.include_router(audits.router)
 
     return application
 

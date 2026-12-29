@@ -14,13 +14,16 @@ Documents the **14 existing backend pytest modules (`82` passing tests)**, CI va
 
 ## 1. Existing Verified Test Results
 
-### Current Repository Suite (Through Phase 5)
+### Current Repository Suite (Through Phase 7)
 - **`backend/tests/test_health.py`:** `11` tests (health response, Gemma 4 allowlist, env defaults, secret `repr()`).
 - **`backend/tests/test_security.py`:** `30` tests (`22` SSRF URL cases + `8` standalone auth/HMAC/redaction/proxy/rate-limit tests).
 - **`backend/tests/test_auth_and_api.py`:** `9` tests (headers, CORS, auth/BYOK/HTTPS, fail-closed `403`, `404 scan_not_found`, error envelopes, `TRUST_PROXY_HEADERS` rate limiting, `MemoryStore`, upload validators).
 - **`backend/tests/test_browser_runtime.py`:** `8` tests (real Chromium lifecycle, startup failure cleanup, `/health` & `/health?probe=true`, probe failures, isolated context cleanup, SSRF loopback/metadata/multi-hop redirect/subresource/scheme blocking, public destination allow check, unreachable/timeout/polling settle/closed page).
 - **`backend/tests/test_element_discovery.py`:** `7` tests (`compute_slice_offsets`/pagination unit tests, element types/ARIA roles/names/dedup/visibility, delayed & active polling settle, vertical sections/3 slices/scroll restoration, 30-control batching/offset wrap/empty page, SSRF guard preservation, and `demo/broken` vs `demo/fixed` discovery parity).
-- **Total active backend suite:** **`65` tests** across `5` modules (see Phase 5 completion report for exact run result).
+- **`backend/tests/test_state_and_judge.py`:** `8` tests (redaction, idle-noise/timestamp/UUID filtering, DOM/URL/theme/list/event diffs, outline rendering, destructive guard, anti-wrong-row delete, deterministic verdict rules, totals & summary).
+- **`backend/tests/test_control_testing.py`:** `4` tests (real Chromium control types/safety/SSRF/redirects/cleanup, end-to-end `demo/broken` vs `demo/fixed` TaskBoard API audit & protected image serving, async `/scans`/cancel/retest/ownership/busy slot, exact OpenAPI mounted routes).
+- **`backend/tests/test_gemma_and_ai.py`:** `8` tests (mocked Gemma 4 allowlist/key hiding, image compression, BYOK isolation, vision vs text-only fallback, JSON repair retry, `503`/`504` sibling failover vs no failover on `401`/`429`/timeout, disagreement & design mismatch gate, API integration preserving deterministic verdicts on disagreement/AI outage/missing key).
+- **Total active backend suite:** **`85` tests** across `8` modules (run result recorded in the Phase 6+7 completion report).
 
 ### Target Reference Suite (Phases 5–10 Backlog)
 The 14-module (`82` tests) breakdown below reflects the full target backend test suite once Phases 5–10 are implemented.

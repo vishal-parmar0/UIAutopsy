@@ -4,9 +4,9 @@ AI-powered live browser UI diagnostic platform powered strictly by **Google Gemm
 
 UIAutopsy will open a user-provided web application in headless Chromium, discover visible interactive controls, click each control in an isolated browser context, capture before/after visual and runtime evidence, and evaluate whether controls behave as expected — reporting honest **"N of M tested controls passed"** verdicts across **Works**, **Broken**, **Unclear**, and **Not found**.
 
-> **Current Status:** **Phase 1 Complete (Foundation & Configuration).**
-> Project scaffolding, pinned manifests, minimal Next.js shell, minimal FastAPI `GET /health` backend, Docker configuration, CI workflow, and the standalone TaskBoard `demo/` app are in place.
-> Playwright automation, Gemma 4 integration, full API endpoints, the 3D Halftone UI, `/sample`, and `/audit` workspace are **not yet implemented** (scheduled for Phases 2–12).
+> **Current Status:** **Phases 1–7 Implemented (Through Control Testing & Gemma 4 AI Integration).**
+> Landing page (`/`), offline sample report (`/sample`), minimal live audit console (`/audit`), SSRF-hardened Playwright Chromium discovery & isolated control testing, deterministic state diffing & verdicts, separate Google Gemma 4 AI explanations/reviews, scan/audit APIs (`9` mounted routes), Docker config, CI workflow, and the standalone TaskBoard `demo/` app are in place.
+> Full React Flow canvas polish (Phase 9), `/fixes` & `/chat` (Phase 10), and final report export/deployment polish (Phases 8/11–12) are not yet implemented.
 
 ---
 
@@ -68,7 +68,7 @@ Verify liveness:
 curl http://127.0.0.1:8000/health
 ```
 
-In Phase 1, `browser_ready` is honestly reported as `false` until Playwright automation is implemented in Phase 4.
+`GET /health` reports live Chromium readiness (`browser_ready`), and `GET /health?probe=true` runs a local isolated screenshot probe.
 
 ### 3. Frontend (Next.js)
 

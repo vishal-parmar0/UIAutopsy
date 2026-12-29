@@ -78,9 +78,13 @@ Both `Settings.__post_init__()` and `GemmaClient.__init__()` reject any other mo
 
 ---
 
-## 5. Hybrid Classification & Code-Evidence Fallback
+## 5. Deterministic Verdict & Separate AI Assessment (Implemented — Phases 6–7)
 
-Decision matrix inside `_evaluate_single_control()` (`backend/app/main.py`), `judge/rules.py`, and `judge/verdict.py`:
+> **Phase 7 Separation Guarantee:** `AuditResult.deterministic_verdict` and `AuditResult.ai_assessment` are stored strictly separately. `GemmaClient.analyze_control_evidence()` explains, reviews, and suggests fixes based on Phase 6 evidence — **it never silently overwrites `deterministic_verdict`, `status`, or `decided_by`**. When Gemma 4 disagrees (`agrees_with_deterministic=false` or `suggested_status != deterministic_verdict.status`), the original verdict is preserved, `disagreement_reason` is recorded, and `needs_review` is set to `true`. If Gemma 4 is unavailable, unconfigured, rate-limited, times out, or returns invalid JSON, deterministic Phase 6 results remain completely usable (`ai_assessment.status` is `"unavailable"`, `"error"`, or `"skipped"`).
+
+> **Scope Note:** `understand()` and `analyze_control_evidence()` are implemented and mocked-tested in Phase 7 (`backend/app/gemma/{client,prompts,parse}.py`). `suggest_fix()` (`/fixes`) and `chat()` (`/chat`) remain scheduled for Phase 10.
+
+Decision matrix for deterministic verdicts inside `evaluate_single_control()` (`backend/app/services/audit_service.py`) and `judge/rules.py`:
 
 | Condition | Result | `decided_by` | `tries` |
 |---|---|---|---|

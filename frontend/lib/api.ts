@@ -7,8 +7,13 @@
 import { API_BASE_URL } from "./constants";
 import type {
   ApiErrorBody,
+  Audit,
+  AuditCreateRequest,
   AuthCredentials,
+  ControlRetestRequest,
   HealthResponse,
+  ScanJobStatus,
+  SectionType,
 } from "./types";
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
@@ -219,4 +224,150 @@ export function fetchHealth(options?: {
     signal: options?.signal,
     baseUrl: options?.baseUrl,
   });
+}
+
+export function startScanJob(params: {
+  url: string;
+  images: File[];
+  requirements?: string;
+  section?: SectionType;
+  batchOffset?: number;
+  auth: AuthCredentials;
+  signal?: AbortSignal;
+}): Promise<ScanJobStatus> {
+  const form = new FormData();
+  form.append("url", params.url);
+  for (const file of params.images) {
+    form.append("images", file);
+  }
+  if (params.requirements) form.append("requirements", params.requirements);
+  form.append("section", params.section ?? "full");
+  form.append("batch_offset", String(Math.max(0, params.batchOffset ?? 0)));
+  return requestJson<ScanJobStatus>("/scans", {
+    method: "POST",
+    auth: params.auth,
+    body: form,
+    signal: params.signal,
+  });
+}
+
+export function getScanJob(
+  scanId: string,
+  auth: AuthCredentials,
+  signal?: AbortSignal
+): Promise<ScanJobStatus> {
+  return requestJson<ScanJobStatus>(`/scans/${encodeURIComponent(scanId)}`, {
+    method: "GET",
+    auth,
+    signal,
+  });
+}
+
+export function createAudit(
+  payload: AuditCreateRequest,
+  auth: AuthCredentials,
+  signal?: AbortSignal
+): Promise<{ audit_id: string }> {
+  return requestJson<{ audit_id: string }>("/audits", {
+    method: "POST",
+    auth,
+    body: payload,
+    signal,
+  });
+}
+
+export function getAudit(
+  auditId: string,
+  auth: AuthCredentials,
+  signal?: AbortSignal
+): Promise<Audit> {
+  return requestJson<Audit>(`/audits/${encodeURIComponent(auditId)}`, {
+    method: "GET",
+    auth,
+    signal,
+  });
+}
+
+export function cancelAudit(
+  auditId: string,
+  auth: AuthCredentials
+): Promise<Audit> {
+  return requestJson<Audit>(`/audits/${encodeURIComponent(auditId)}/cancel`, {
+    method: "POST",
+    auth,
+  });
+}
+
+export function retestControl(
+  auditId: string,
+  payload: ControlRetestRequest,
+  auth: AuthCredentials
+): Promise<Audit> {
+  return requestJson<Audit>(`/audits/${encodeURIComponent(auditId)}/retest`, {
+    method: "POST",
+    auth,
+    body: payload,
+  });
+}
+
+const IMAGE_CACHE_LIMIT = 160;
+const imageUrlCache = new Map<string, string>();
+const inFlightImageFetches = new Map<string, Promise<string>>();
+
+export function clearProtectedImageCache(): void {
+  for (const url of imageUrlCache.values()) {
+    URL.revokeObjectURL(url);
+  }
+  imageUrlCache.clear();
+  inFlightImageFetches.clear();
+}
+
+export async function fetchProtectedImageUrl(
+  runId: string,
+  imageName: string,
+  auth: AuthCredentials,
+  baseUrl: string = API_BASE_URL
+): Promise<string> {
+  const key = `${auth.mode}:${runId}:${imageName}`;
+  const cached = imageUrlCache.get(key);
+  if (cached) {
+    // Refresh insertion order for basic LRU eviction.
+    imageUrlCache.delete(key);
+    imageUrlCache.set(key, cached);
+    return cached;
+  }
+  const existing = inFlightImageFetches.get(key);
+  if (existing) {
+    return existing;
+  }
+
+  const promise = (async () => {
+    const path = `/audits/${encodeURIComponent(runId)}/images/${encodeURIComponent(imageName)}`;
+    const response = await fetch(buildEndpointUrl(path, baseUrl), {
+      method: "GET",
+      headers: buildAuthHeaders(auth, baseUrl),
+    });
+    if (!response.ok) {
+      throw await parseApiError(response);
+    }
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    if (imageUrlCache.size >= IMAGE_CACHE_LIMIT) {
+      const oldestKey = imageUrlCache.keys().next().value;
+      if (oldestKey) {
+        const oldUrl = imageUrlCache.get(oldestKey);
+        if (oldUrl) URL.revokeObjectURL(oldUrl);
+        imageUrlCache.delete(oldestKey);
+      }
+    }
+    imageUrlCache.set(key, objectUrl);
+    return objectUrl;
+  })();
+
+  inFlightImageFetches.set(key, promise);
+  try {
+    return await promise;
+  } finally {
+    inFlightImageFetches.delete(key);
+  }
 }

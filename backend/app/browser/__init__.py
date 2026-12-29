@@ -11,6 +11,8 @@ from app.browser.collect import (
 )
 from app.browser.run import (
     CHROMIUM_ARGS,
+    CONTROL_ACTION_TIMEOUT_MS,
+    IDLE_SAMPLE_DELAY_MS,
     NAVIGATION_TIMEOUT_MS,
     SCAN_SETTLE_MAX_MS,
     VIEWPORT,
@@ -20,12 +22,23 @@ from app.browser.run import (
     BrowserNavigationError,
     BrowserTimeoutError,
     BrowserUnavailableError,
+    ControlRunEvidence,
     NavigationResult,
+)
+from app.browser.state import (
+    CAPTURE_STATE_JS,
+    compute_state_diff,
+    detect_idle_noise,
+    draw_control_outline,
+    redact_state_snapshot,
 )
 
 __all__ = [
+    "CAPTURE_STATE_JS",
     "CHROMIUM_ARGS",
     "COLLECT_CONTROLS_JS",
+    "CONTROL_ACTION_TIMEOUT_MS",
+    "IDLE_SAMPLE_DELAY_MS",
     "NAVIGATION_TIMEOUT_MS",
     "SCAN_SETTLE_MAX_MS",
     "SUPPORTED_ARIA_ROLES",
@@ -38,8 +51,13 @@ __all__ = [
     "BrowserUnavailableError",
     "CapturedSlice",
     "CollectedBatch",
+    "ControlRunEvidence",
     "NavigationResult",
     "PageScanResult",
     "compute_slice_offsets",
+    "compute_state_diff",
+    "detect_idle_noise",
+    "draw_control_outline",
     "parse_collected_controls",
+    "redact_state_snapshot",
 ]
